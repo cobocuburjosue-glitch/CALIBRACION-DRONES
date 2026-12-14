@@ -1642,34 +1642,35 @@ async function graficasReporte(desde,hasta){
       'Variación por boquilla — PROMEDIO de todas las verificaciones (%) · color fuerte = Boquilla 1 · claro = Boquilla 2',
       {alto:430,plugins:[ejeDrones(pro.map((r,i)=>({nombre:r.dron,color:col[i],sub:r.n+' verif.'})),imgs),valoresBarras(pctF,fueraP,['B1 ','B2 '])]});
   }
-  // 1b) TODAS las verificaciones, por dron y de la repetición 1 a la última
+  // 1b) TODAS las verificaciones: una gráfica por dron (repetición 1 → última), juntas en una sola imagen
   const todasO=regs.slice().sort((a,b)=>orden2(a.dron,b.dron)||a.iso.localeCompare(b.iso)||numRep(a)-numRep(b));
   if(todasO.length){
-    const col=todasO.map(r=>colorDron(r.dron));
-    const ds=(k,a,et)=>({label:et,data:todasO.map(r=>r[k]==null?null:+(r[k]*100).toFixed(2)),backgroundColor:col.map(c=>a<1?claro(c,a):c),
-      borderColor:todasO.map(r=>r[k]!=null&&Math.abs(r[k])>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2,borderRadius:3,categoryPercentage:.9,barPercentage:.95});
-    const op=margenY(opcEjeDrones(optPct(),96),todasO.flatMap(r=>[r.varB1,r.varB2]).map(x=>x==null?null:x*100),3); op.plugins.legend={display:false};
-    const ancho=Math.max(900,todasO.length*38+80);
-    const ejeVerif={id:'ejeVerif',afterDraw(c){
-      const x=c.scales.x, ctx=c.ctx, y0=c.chartArea.bottom+6, n=todasO.length, paso=n>1?Math.abs(x.getPixelForValue(1)-x.getPixelForValue(0)):c.chartArea.width;
-      ctx.save(); ctx.textAlign='center'; ctx.textBaseline='top';
-      todasO.forEach((r,i)=>{ const cx=x.getPixelForValue(i);
-        ctx.font='bold 11px Nunito, Arial, sans-serif'; ctx.fillStyle='#18201a'; ctx.fillText(String(r.descarga),cx,y0);
-        ctx.font='9.5px Nunito, Arial, sans-serif'; ctx.fillStyle='#6b766e'; ctx.fillText(String(r.fecha).slice(0,5),cx,y0+14); });
-      let i=0; while(i<n){ let j=i; while(j+1<n&&todasO[j+1].dron===todasO[i].dron) j++;
-        const x1=x.getPixelForValue(i)-paso/2+2, x2=x.getPixelForValue(j)+paso/2-2, cx=(x1+x2)/2, w=x2-x1, py=y0+34;
-        ctx.fillStyle=colorDron(todasO[i].dron); if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(x1,py,w,20,10); ctx.fill(); } else ctx.fillRect(x1,py,w,20);
-        ctx.fillStyle='#fff'; ctx.font='bold 12px Nunito, Arial, sans-serif'; ctx.textBaseline='middle'; ctx.fillText(todasO[i].dron,cx,py+10.5,w-4);
-        const im=imgs[modeloDron(todasO[i].dron)];
-        if(im&&w>60){ const h=26, r2=Math.min((w-6)/im.width,h/im.height); ctx.drawImage(im,cx-im.width*r2/2,py+24,im.width*r2,im.height*r2); }
-        ctx.textBaseline='top'; i=j+1; }
-      ctx.restore(); }};
-    const valFuera={id:'valFuera',afterDatasetsDraw(c){ const ctx=c.ctx; ctx.save(); ctx.textAlign='center'; ctx.font='900 10px Nunito, Arial, sans-serif'; ctx.fillStyle='#c0392b';
+    const todosV=todasO.flatMap(r=>[r.varB1,r.varB2]).map(x=>x==null?null:x*100);
+    const valFuera={id:'valFuera',afterDatasetsDraw(c){ const ctx=c.ctx; ctx.save(); ctx.textAlign='center'; ctx.font='900 11px Nunito, Arial, sans-serif'; ctx.fillStyle='#c0392b';
       c.data.datasets.forEach((d,di)=>{ c.getDatasetMeta(di).data.forEach((bar,i)=>{ const v=d.data[i]; if(v==null||Math.abs(v)<=tol) return;
-        ctx.textBaseline=v<0?'top':'bottom'; ctx.save(); ctx.translate(bar.x,v<0?bar.y+3:bar.y-3); ctx.rotate(-Math.PI/2); ctx.textAlign=v<0?'right':'left'; ctx.textBaseline='middle'; ctx.fillText((v>0?'+':'')+v.toFixed(1)+'%',0,0); ctx.restore(); }); }); ctx.restore(); }};
-    out.todas=pngGrafica({type:'bar',data:{labels:todasO.map(r=>r.dron+' '+r.descarga),datasets:[ds('varB1',1,'Boquilla 1'),ds('varB2',.45,'Boquilla 2')]},options:op},
-      'Todas las verificaciones por dron (%) · de la repetición 1 a la última · color fuerte = Boquilla 1 · claro = Boquilla 2',
-      {alto:470,ancho,plugins:[ejeVerif,valFuera]});
+        ctx.textBaseline=v<0?'top':'bottom'; ctx.fillText((v>0?'+':'')+v.toFixed(1)+'%',bar.x,v<0?bar.y+3:bar.y-3); }); }); ctx.restore(); }};
+    const CW=560, CH=330, COLS=3, partes=[];
+    for(const d of nombresV){
+      const rs=todasO.filter(r=>r.dron===d); if(!rs.length) continue;
+      const c=colorDron(d);
+      const ds=(k,al,et)=>({label:et,data:rs.map(r=>r[k]==null?null:+(r[k]*100).toFixed(2)),backgroundColor:al<1?claro(c,al):c,
+        borderColor:rs.map(r=>r[k]!=null&&Math.abs(r[k])>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2,borderRadius:4,categoryPercentage:.8,barPercentage:.9});
+      const op=margenY(optPct(),todosV,3); op.plugins=Object.assign({},op.plugins||{},{legend:{display:false}});
+      op.scales=Object.assign({},op.scales||{}); op.scales.x=Object.assign({},op.scales.x||{},{ticks:{font:{size:11,weight:'bold'},color:'#18201a'},grid:{display:false}});
+      const rotulo=rs.map(r=>[String(r.descarga),String(r.fecha).slice(0,5)]);
+      const n=rs.filter(r=>/DENTRO/i.test(r.estado||'')).length;
+      partes.push(pngGrafica({type:'bar',data:{labels:rotulo,datasets:[ds('varB1',1,'Boquilla 1'),ds('varB2',.45,'Boquilla 2')]},options:op},
+        d+' · '+rs.length+' verif. · '+n+' dentro de rango',{alto:CH,ancho:CW,plugins:[valFuera]}));
+    }
+    const cargar=b64=>new Promise(ok=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>ok(null); im.src='data:image/png;base64,'+b64; });
+    const ims=await Promise.all(partes.map(cargar));
+    const cols=Math.min(COLS,ims.length), filas=Math.ceil(ims.length/cols);
+    const cv=document.createElement('canvas'); cv.width=cols*CW*2; cv.height=(filas*CH+40)*2;
+    const cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height);
+    cx.fillStyle='#2e7d32'; cx.font='bold 30px Nunito, Arial, sans-serif'; cx.textBaseline='middle';
+    cx.fillText('Todas las verificaciones por dron (%) · de la repetición 1 a la última · color fuerte = Boquilla 1 · claro = Boquilla 2',16,40);
+    ims.forEach((im,i)=>{ if(im) cx.drawImage(im,(i%cols)*CW*2,80+Math.floor(i/cols)*CH*2,CW*2,CH*2); });
+    out.todas=cv.toDataURL('image/png').split(',')[1];
   }
   // 1c) cuántas verificaciones dentro y fuera de rango, por dron
   if(nombresV.length){
