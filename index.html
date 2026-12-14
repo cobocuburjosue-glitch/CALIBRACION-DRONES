@@ -556,6 +556,12 @@ html[data-tema="oscuro"] #repVista .rv-hoja .r-cab h1{color:#fff}
   .rv-hoja{box-shadow:none;margin:0;max-width:none;border-radius:0}
   .rv-hoja td{white-space:normal}
   .rv-hoja section{break-inside:avoid-page}.rv-hoja section.r-larga{break-inside:auto}
+  /* cada gráfica en su propia hoja, con el título arriba */
+  .rv-hoja section.r-grafpag{break-before:page;page-break-before:always;break-after:page;page-break-after:always;break-inside:avoid;page-break-inside:avoid;margin:0;padding-top:2mm}
+  .rv-hoja section.r-grafpag h2{font-size:22px;margin:0 0 2mm}
+  .rv-hoja section.r-grafpag .r-nota{margin:0 0 3mm}
+  .rv-hoja section.r-grafpag .r-gf{margin:0}
+  .rv-hoja section.r-grafpag img.r-graf{display:block;width:100%!important;max-width:100%;height:auto;max-height:158mm;object-fit:contain;margin:0 auto!important}
   .rv-hoja .r-gf{break-inside:avoid;page-break-inside:avoid;margin:4mm 0}
   .rv-hoja img.r-graf{max-height:150mm;width:auto!important;max-width:100%;margin:0 auto!important;break-inside:avoid;page-break-inside:avoid}
   .rv-hoja tr,.rv-hoja .r-dr,.rv-hoja .ri-dr,.rv-hoja .r-foto,.rv-hoja .r-alerta,.rv-hoja .r-bien,.rv-hoja .r-kpis,.rv-hoja .r-rel-res{break-inside:avoid;page-break-inside:avoid}
@@ -1811,18 +1817,10 @@ function armarReporteCal(desde, hasta, regs, vs, graf, comoLeer){
       <h3>${esc(r.dron)} <span class="est ${o?'':'bad'}">${o?'OK':'FUERA'}</span></h3>
       <p>${esc(r.fecha)} · ${esc(r.descarga)} · ${esc(r.labor||'')}</p>
       <p>B1 <b>${f(r.b1)}</b> (${pct(r.varB1,1)}) · B2 <b>${f(r.b2)}</b> (${pct(r.varB2,1)})</p><p>Rango ${f(r.min)} – ${f(r.max)} L/min</p></div>`; }).join('')}</div></section>`;
-  // 2) INTENTOS HASTA QUEDAR CALIBRADO
-  if(A.intentos.length){
-    const porDr={}; A.intentos.forEach(x=>(porDr[x.dron]=porDr[x.dron]||[]).push(x));
-    h+=`<section><h2>Intentos hasta quedar calibrado</h2><p class="r-nota">Cada cuadrito es una descarga del día: <span class="ic ok">R</span> dentro de rango · <span class="ic mal">R</span> fuera. Lo ideal es quedar bien en la primera.</p>
-    <div class="r-int">${Object.entries(porDr).map(([dr,xs])=>{ const t=xs.reduce((a,x)=>a+x.rs.length,0), prom=(t/xs.length).toFixed(1), primera=xs.filter(x=>x.okEn===1).length;
-      return `<div class="ri-dr"><div class="ri-cab"><span class="ri-nom" style="background:${colorDron(dr)}">${esc(dr)}</span><small>${xs.length} día${xs.length>1?'s':''} · promedio <b>${prom}</b> descarga${prom==='1.0'?'':'s'} por día · bien a la primera ${primera} de ${xs.length}</small></div>
-        ${xs.map(x=>`<div class="ri-dia"><span class="ri-f">${esc(x.fecha.slice(0,5))}</span><span class="ri-chips">${x.rs.map(r=>`<span class="ic ${/DENTRO/i.test(r.estado)?'ok':'mal'}" title="${esc(r.descarga)} · B1 ${pct(r.varB1,1)} · B2 ${pct(r.varB2,1)}">${esc(r.descarga)}</span>`).join('')}</span>
-          <span class="ri-res ${x.okEn?(x.okEn===1?'ok':'aten'):'mal'}">${x.okEn?(x.okEn===1?'Bien a la primera':`Quedó bien en el intento ${x.okEn}`):'No quedó en rango'}</span></div>`).join('')}</div>`; }).join('')}</div></section>`;
-  }
   // GRÁFICAS
-  if(graf){ const im=(k)=>graf[k]?`<div class="r-gf"><img class="r-graf" src="data:image/png;base64,${graf[k]}" alt=""></div>`:'';
-    if(graf.boquillas) h+=`<section><h2>Gráfica de calibración</h2>${im('boquillas')}</section>`; }
+  // cada gráfica va sola en su página, con su título (al imprimir / PDF)
+  const pagGraf=(k,titulo,nota)=>graf&&graf[k]?`<section class="r-grafpag"><h2>${titulo}</h2>${nota?`<p class="r-nota">${nota}</p>`:''}<div class="r-gf"><img class="r-graf" src="data:image/png;base64,${graf[k]}" alt="${titulo}"></div></section>`:'';
+  h+=pagGraf('boquillas','Gráfica de calibración','Variación de cada boquilla en la última calibración de cada dron. Color fuerte = Boquilla 1 · claro = Boquilla 2.');
   // 3) ESTABILIDAD POR BOQUILLA
   if(A.estab.length){
     const cel=b=>{ const c={Estable:'ok',Vigilar:'aten',Revisar:'mal'}[b.nivel]||'gris'; return `<td><span class="sem ${c}"></span><b>${isNaN(b.cv)?'—':(b.cv*100).toFixed(1)+'%'}</b> <small>${b.nivel}</small></td>`; };
@@ -1834,7 +1832,9 @@ function armarReporteCal(desde, hasta, regs, vs, graf, comoLeer){
     const vf=v=>`<tr><td>${esc(v.fecha)}</td><td><b>${esc(v.dron)}</b></td><td>${esc(v.labor)}</td><td>${f(v.areaReal,2)}</td><td>${f(v.aplicados,2)}</td><td>${f(v.lhaTeorico,2)}</td><td>${f(v.lhaReal,2)}</td><td class="${cv(v.variacion)}">${pct(v.variacion)}</td><td class="${cv(v.varCaudal)}">${pct(v.varCaudal)}</td><td class="obs">${esc(v.observaciones)}</td></tr>`;
     const cabV='<thead><tr><th>Fecha</th><th>Dron</th><th>Labor</th><th>Área real</th><th>Aplicados</th><th>L/ha teó.</th><th>L/ha real</th><th>% Var</th><th>% Var caudal</th><th>Observaciones</th></tr></thead>';
     h+=`<section class="r-larga"><h2 class="${vsFuera.length?'malo':''}">Vuelos fuera de rango L/ha (${vsFuera.length} de ${vs.length})</h2>${vsFuera.length?`<div class="r-tw"><table class="t-mal">${cabV}<tbody>${vsFuera.map(vf).join('')}</tbody></table></div>`:'<div class="r-bien">Todos los vuelos quedaron dentro del rango de L/ha.</div>'}
-      ${graf&&(graf.lha||graf.vuelos)?`${graf.lha?`<div class="r-gf"><img class="r-graf" src="data:image/png;base64,${graf.lha}" alt=""></div>`:''}${graf.vuelos?`<div class="r-gf"><img class="r-graf" src="data:image/png;base64,${graf.vuelos}" alt=""></div>`:''}`:''}</section>`;
+</section>`;
+    h+=pagGraf('lha','L/ha real vs teórico por dron','Promedio de L/ha aplicados por cada dron comparado con lo teórico de la labor.');
+    h+=pagGraf('vuelos','Variación L/ha por vuelo','Cada barra es un vuelo; las líneas rojas marcan el rango permitido.');
   }
   // 4) RELACIÓN CALIBRACIÓN — VUELO
   if(A.relacion.length){
