@@ -137,7 +137,8 @@ function leerUsuarios_() {
       usuario: u.usuario, nombre: u.nombre, pass: u.clave, correo: u.correo,
       cargo: admin ? 'ADMINISTRADOR' : '', esAdmin: admin,
       permisos: { flujos: admin || u.botones.indexOf('MEDIDOR') >= 0 || u.botones.indexOf('FLUJO') >= 0,
-                  dashboard: admin || u.botones.indexOf('DASHBOARD') >= 0 }
+                  dashboard: admin || u.botones.indexOf('DASHBOARD') >= 0,
+                  reportes: admin || u.botones.indexOf('REPORTE') >= 0 }
     };
   });
   const sh = getSheet_('USUARIO');
@@ -158,7 +159,8 @@ function leerUsuarios_() {
       esAdmin: admin,
       permisos: {
         flujos: admin || botones.indexOf('MEDIDOR') >= 0 || botones.indexOf('FLUJO') >= 0,
-        dashboard: admin || botones.indexOf('DASHBOARD') >= 0
+        dashboard: admin || botones.indexOf('DASHBOARD') >= 0,
+        reportes: admin || botones.indexOf('REPORTE') >= 0
       }
     };
   });
@@ -1337,7 +1339,7 @@ function graficasDeApp_(gc) {
 }
 
 function generarReporte_(u, desde, hasta, enviar, graficasApp, comoLeer) {
-  if (!u.esAdmin) return { ok: false, error: 'Solo el administrador puede generar reportes.' };
+  if (!u.esAdmin && !(u.permisos && u.permisos.reportes)) return { ok: false, error: 'No tiene permiso para generar reportes.' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(desde || '') || !/^\d{4}-\d{2}-\d{2}$/.test(hasta || '')) return { ok: false, error: 'Seleccione fecha inicial y final.' };
   if (desde > hasta) return { ok: false, error: 'La fecha inicial es mayor que la final.' };
   const a = analizar_(desde, hasta);

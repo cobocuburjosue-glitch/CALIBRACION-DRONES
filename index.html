@@ -1214,8 +1214,8 @@ function entrar(user, cat){
   $('cargo').textContent = user.cargo || 'Malezas y Madurantes';
   $('tFlujos').classList.toggle('hidden', !user.permisos.flujos);
   $('tDash').classList.toggle('hidden', !user.permisos.dashboard);
-  $('tRep').classList.toggle('hidden', !user.esAdmin);
-  if(user.esAdmin && !$('rDesde').value){ const h=hoyISO(); $('rDesde').value=h.slice(0,8)+'01'; $('rHasta').value=h; }
+  $('tRep').classList.toggle('hidden', !(user.esAdmin || (user.permisos && user.permisos.reportes)));
+  if((user.esAdmin||(user.permisos&&user.permisos.reportes)) && !$('rDesde').value){ const h=hoyISO(); $('rDesde').value=h.slice(0,8)+'01'; $('rHasta').value=h; }
   if(user.correo) $('rNota').textContent=`El reporte se envía a ${user.correo} (correo del administrador en USUARIOS), con el PDF adjunto.`;
   llenarCatalogos();
   ver('calibrar');
