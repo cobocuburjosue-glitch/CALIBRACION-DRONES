@@ -208,7 +208,10 @@ a{color:var(--accent)}
 .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
 @media (max-width:760px){.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .filters .field{margin:0}
-.fsel{width:100%;margin-top:6px;font-size:13px;padding:8px 10px;border-radius:10px;border:1px solid #d5e5d5;background:#f4f9f4;color:#1b5e20;font-family:inherit}
+.fsel{width:100%;margin-top:4px;font-size:14.5px;font-weight:800;padding:10px 12px;border-radius:10px;border:2px solid #2e7d32;background:#fff;color:#18201a;font-family:inherit;cursor:pointer}
+.fsel option{font-weight:700;color:#18201a;background:#fff}
+html[data-tema="oscuro"] .fsel-et{color:#8be29a}
+.fsel-et{display:block;margin-top:10px;font-size:12px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#2e7d32}
 
 /* tarjetas por dron */
 .drones{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
@@ -865,8 +868,8 @@ html[data-tema="oscuro"] .net-banner .nb-btn{background:rgba(255,255,255,.1)}
     <div id="v-dash" class="hidden">
       <div class="card">
         <div class="filters">
-          <div class="field"><label for="dDesde">Desde</label><input id="dDesde" type="date"><select class="fsel" data-para="dDesde" aria-label="Elegir fecha con verificaciones"></select></div>
-          <div class="field"><label for="dHasta">Hasta</label><input id="dHasta" type="date"><select class="fsel" data-para="dHasta" aria-label="Elegir fecha con verificaciones"></select></div>
+          <div class="field"><label for="dDesde">Desde</label><input id="dDesde" type="date"><span class="fsel-et">📅 Historial de calibraciones</span><select class="fsel" data-para="dDesde" aria-label="Elegir fecha con verificaciones"></select></div>
+          <div class="field"><label for="dHasta">Hasta</label><input id="dHasta" type="date"><span class="fsel-et">📅 Historial de calibraciones</span><select class="fsel" data-para="dHasta" aria-label="Elegir fecha con verificaciones"></select></div>
           <div class="field"><label for="dDron">Dron</label><select id="dDron"><option value="">Todos</option></select></div>
           <div class="field"><button class="btn dark" type="button" id="bRefrescar">Actualizar</button></div>
         </div>
@@ -915,8 +918,8 @@ html[data-tema="oscuro"] .net-banner .nb-btn{background:rgba(255,255,255,.1)}
       <div class="card">
         <h2>Generar reportes <small>análisis de calibración de boquillas por dron</small></h2>
         <div class="filters">
-          <div class="field"><label for="rDesde">Fecha inicial</label><input id="rDesde" type="date"><select class="fsel" data-para="rDesde" aria-label="Elegir fecha con verificaciones"></select></div>
-          <div class="field"><label for="rHasta">Fecha final</label><input id="rHasta" type="date"><select class="fsel" data-para="rHasta" aria-label="Elegir fecha con verificaciones"></select></div>
+          <div class="field"><label for="rDesde">Fecha inicial</label><input id="rDesde" type="date"><span class="fsel-et">📅 Historial de calibraciones</span><select class="fsel" data-para="rDesde" aria-label="Elegir fecha con verificaciones"></select></div>
+          <div class="field"><label for="rHasta">Fecha final</label><input id="rHasta" type="date"><span class="fsel-et">📅 Historial de calibraciones</span><select class="fsel" data-para="rHasta" aria-label="Elegir fecha con verificaciones"></select></div>
           <div class="field rep-bts" style="grid-column:span 2"><button class="btn" type="button" id="bVerRep">Ver reporte en pantalla</button><button class="btn ghost" type="button" id="bReporte">Generar y enviar a mi correo</button><button class="btn ghost" type="button" id="bExcel">Descargar Excel (cálculos y repeticiones)</button></div>
         </div>
         <div class="field" style="margin-top:12px"><label>Formato del reporte</label>
@@ -1553,6 +1556,17 @@ function pngGrafica(cfg,titulo,extra){
   return d.split(',')[1];
 }
 
+/** Une varias gráficas PNG (base64) en una sola imagen en cuadrícula */
+async function cuadriculaGraf(partes,CW,CH,COLS,titulo){
+  const cargar=b64=>new Promise(ok=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>ok(null); im.src='data:image/png;base64,'+b64; });
+  const ims=await Promise.all(partes.map(cargar));
+  const cols=Math.min(COLS,ims.length), filas=Math.ceil(ims.length/cols);
+  const cv=document.createElement('canvas'); cv.width=cols*CW*2; cv.height=(filas*CH+40)*2;
+  const cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height);
+  cx.fillStyle='#2e7d32'; cx.font='bold 30px Nunito, Arial, sans-serif'; cx.textBaseline='middle'; cx.fillText(titulo,16,40);
+  ims.forEach((im,i)=>{ if(im) cx.drawImage(im,(i%cols)*CW*2,80+Math.floor(i/cols)*CH*2,CW*2,CH*2); });
+  return cv.toDataURL('image/png').split(',')[1];
+}
 /* ---------- gráficas con la figura de cada drone ---------- */
 const PAL_DRON=['#1f5f8b','#2e7d32','#b7791f','#7a4fa0','#2a9d8f','#8d6e63','#d4a017','#00838f','#5b6470','#e07a5f','#3d5a80','#6a994e'];
 function colorDron(d){
@@ -1705,15 +1719,24 @@ async function graficasReporte(desde,hasta){
     out.lha=pngGrafica({type:'bar',data:{labels:dv,datasets:cfg.datasets},options:op},'L/ha real vs teórico — promedio por dron',
       {alto:430,plugins:[ejeDrones(dv.map(d=>({nombre:d,color:colorDron(d),sub:vs.filter(v=>v.dron===d).length+' vuelo'+(vs.filter(v=>v.dron===d).length===1?'':'s')})),imgs),valoresBarras(v=>v.toFixed(2),(v,i)=>malD(dv[i]))]});
   }
-  // 4) variación L/ha por vuelo
+  // 4) variación L/ha por vuelo: una gráfica por dron (cuadrícula de 3 columnas), como las verificaciones
   if(vs.length){
-    const o=vs.slice().sort((a,b)=>a.iso<b.iso?-1:a.iso>b.iso?1:a.fila-b.fila);
-    const op=margenY(opcEjeDrones(optPct(),88),o.map(v=>v.variacion==null?null:v.variacion*100)); op.plugins.legend={display:false};
-    out.vuelos=pngGrafica({type:'bar',data:{labels:o.map(v=>v.dron+' '+v.fecha.slice(0,5)),datasets:[
-      {label:'% Var L/ha',data:o.map(v=>v.variacion==null?null:+(v.variacion*100).toFixed(2)),backgroundColor:o.map(v=>colorDron(v.dron)),
-       borderColor:o.map(v=>v.variacion!=null&&Math.abs(v.variacion)>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2.5,borderRadius:5}]},options:op},
-      'Variación L/ha por vuelo (%)',
-      {alto:440,plugins:[ejeDrones(o.map(v=>({nombre:v.dron,color:colorDron(v.dron),sub:v.fecha.slice(0,5)+(v.labor?' · '+v.labor:'')})),imgs),valoresBarras(pctF,fueraP)]});
+    const o=vs.slice().sort((a,b)=>orden2(a.dron,b.dron)||(a.iso<b.iso?-1:a.iso>b.iso?1:a.fila-b.fila));
+    const todosV=o.map(v=>v.variacion==null?null:v.variacion*100);
+    const CW=560, CH=330, COLS=3, partes=[];
+    const dist=v=>{ const m=String(v.observaciones||'').match(/distancia\s*([\d.,]+)\s*m/i); return m?m[1]+' m':''; };
+    for(const d of [...new Set(o.map(v=>v.dron))]){
+      const rs=o.filter(v=>v.dron===d), c=colorDron(d);
+      const op=margenY(optPct(),todosV,3); op.plugins=Object.assign({},op.plugins||{},{legend:{display:false}});
+      op.scales=Object.assign({},op.scales||{}); op.scales.x=Object.assign({},op.scales.x||{},{ticks:{font:{size:11,weight:'bold'},color:'#18201a'},grid:{display:false}});
+      const rot=rs.map((v,k)=>[dist(v)||('Vuelo '+(k+1)),String(v.fecha).slice(0,5)]);
+      const n=rs.filter(v=>v.variacion!=null&&Math.abs(v.variacion)<=tolF).length;
+      partes.push(pngGrafica({type:'bar',data:{labels:rot,datasets:[{label:'% Var L/ha',data:rs.map(v=>v.variacion==null?null:+(v.variacion*100).toFixed(2)),
+        backgroundColor:c,borderColor:rs.map(v=>v.variacion!=null&&Math.abs(v.variacion)>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2.5,borderRadius:5,
+        categoryPercentage:.7,barPercentage:.8,maxBarThickness:70}]},options:op},
+        d+' · '+rs.length+' vuelo'+(rs.length===1?'':'s')+' · '+n+' dentro de rango',{alto:CH,ancho:CW,plugins:[valoresBarras(pctF,fueraP)]}));
+    }
+    out.vuelos=await cuadriculaGraf(partes,CW,CH,COLS,'Variación L/ha por vuelo, por dron (%) · las líneas rojas marcan el rango permitido');
   }
   return out;
 }
@@ -2071,7 +2094,7 @@ function armarReporteCal(desde, hasta, regs, vs, graf, comoLeer){
     h+=`<section class="r-larga"><h2 class="${vsFuera.length?'malo':''}">Vuelos fuera de rango L/ha (${vsFuera.length} de ${vs.length})</h2>${vsFuera.length?`<div class="r-tw"><table class="t-mal">${cabV}<tbody>${vsFuera.map(vf).join('')}</tbody></table></div>`:'<div class="r-bien">Todos los vuelos quedaron dentro del rango de L/ha.</div>'}
 </section>`;
     h+=pagGraf('lha','L/ha real vs teórico por dron','Promedio de L/ha aplicados por cada dron comparado con lo teórico de la labor.');
-    h+=pagGraf('vuelos','Variación L/ha por vuelo','Cada barra es un vuelo; las líneas rojas marcan el rango permitido.');
+    h+=pagGraf('vuelos','Variación L/ha por vuelo','Una gráfica por dron; cada barra es un vuelo (distancia y fecha debajo). Las líneas rojas marcan el rango permitido.');
   }
   // FUERA DE RANGO
   h+=`<section class="r-larga"><h2 class="${fuera.length?'malo':''}">Salieron del rango en la verificación (${fuera.length})</h2>`;
@@ -2152,8 +2175,8 @@ function llenarFechasVerif(regs){
   const por={}; regs.forEach(r=>{ if(r.iso) por[r.iso]=(por[r.iso]||0)+1; });
   const fs=Object.keys(por).sort().reverse();
   document.querySelectorAll('select.fsel').forEach(sel=>{
-    sel.innerHTML='<option value="">'+(fs.length?'Elegir una fecha con verificaciones…':'Sin verificaciones')+'</option>'+
-      fs.map(i=>`<option value="${i}">${fechaTxt(i)} · ${por[i]} verificación${por[i]===1?'':'es'}</option>`).join('');
+    sel.innerHTML='<option value="">'+(fs.length?'▾ Elegir fecha ('+fs.length+' en el historial)':'Sin calibraciones en el historial')+'</option>'+
+      fs.map(i=>`<option value="${i}">📅 ${fechaTxt(i)} — ${por[i]} verificación${por[i]===1?'':'es'}</option>`).join('');
     sel.onchange=()=>{ if(!sel.value) return; const inp=$(sel.dataset.para); inp.value=sel.value; inp.dispatchEvent(new Event('change',{bubbles:true})); sel.value=''; };
   });
 }
