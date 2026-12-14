@@ -889,7 +889,10 @@ function analizar_(desde, hasta) {
 
   return { desde: desde, hasta: hasta, tol: tol, total: tot, dentro: totDentro, drones: drones, hallazgos: hall, recomendaciones: rec, vuelos: vue.length,
     observaciones: obs, resumenVuelos: resumenVuelos, serieTiempo: serieTiempo, listaVuelos: listaVuelos,
-    estabilidad: estab, relacion: relacion, fotos: fotos };
+    estabilidad: estab, relacion: relacion, fotos: fotos,
+    todas: calOrd.map(r => ({ fecha: r.fecha, descarga: r.descarga, dron: r.dron, labor: r.labor || '', supervisor: r.supervisor || '',
+      b1: r.b1, b2: r.b2, varB1: r.varB1, varB2: r.varB2, varGeneral: r.varGeneral, min: r.min, max: r.max,
+      ok: /DENTRO/i.test(r.estado || '') })) };
 }
 
 const VERDE = '#2e7d32', VERDE_OSC = '#1b5e20', VERDE_CLARO = '#eaf4ea', GRIS = '#5f6b73', ROJO = '#c0392b', AMBAR = '#b7791f';
@@ -953,6 +956,17 @@ function htmlReporte_(a, u, modo, g, fotos) {
           return '<td ' + td + '><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + col + ';margin-right:6px;vertical-align:middle"></span><b style="color:' + col + '">' + (isNaN(e[b].cv) ? '—' : pa_(e[b].cv, 1)) + '</b> <span style="color:' + GRIS + '">' + e[b].nivel + '</span></td>'; };
         return '<tr style="background:' + (i % 2 ? '#f7faf6' : '#fff') + '"><td ' + td + '><b>' + h_(e.dron) + '</b></td><td ' + td + '>' + e.n + '</td>' +
           c('b1') + '<td ' + td + '>' + p_(e.b1.min, 1) + ' a ' + p_(e.b1.max, 1) + '</td>' + c('b2') + '<td ' + td + '>' + p_(e.b2.min, 1) + ' a ' + p_(e.b2.max, 1) + '</td></tr>';
+      }).join('') + '</table>' : '') +
+    ((a.todas || []).length ? h3('Todas las calibraciones (' + a.todas.length + ')') +
+      '<p style="font-size:12px;color:' + GRIS + ';margin:0 0 8px">Cada repetición (R1, R2, R3…) realizada en el período, en orden de fecha y repetición. En rojo, lo que se sale de ±' + (a.tol * 100).toFixed(0) + ' %.</p>' +
+      '<table style="border-collapse:collapse;width:100%"><tr>' + ['Fecha', 'Desc.', 'Dron', 'Labor', 'Supervisor', 'B1 L/min', 'B2 L/min', 'Var B1', 'Var B2', 'Var gral.', 'Rango por boquilla', 'Estado'].map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>' +
+      a.todas.map((r, i) => {
+        const cvr = x => 'style="padding:6px;border-top:1px solid #dfe2dc;font-size:11px;font-weight:bold;color:' + (x == null ? GRIS : Math.abs(x) > a.tol ? ROJO : VERDE) + '"';
+        return '<tr style="background:' + (r.ok ? (i % 2 ? '#f7faf6' : '#fff') : '#fdecea') + '"><td ' + td + '>' + r.fecha + '</td><td ' + td + '>' + h_(r.descarga) + '</td><td ' + td + '><b>' + h_(r.dron) + '</b></td>' +
+          '<td ' + td + '>' + h_(r.labor) + '</td><td ' + td + '>' + h_(r.supervisor) + '</td><td ' + td + '>' + n_(r.b1) + '</td><td ' + td + '>' + n_(r.b2) + '</td>' +
+          '<td ' + cvr(r.varB1) + '>' + p_(r.varB1) + '</td><td ' + cvr(r.varB2) + '>' + p_(r.varB2) + '</td><td ' + cvr(r.varGeneral) + '>' + p_(r.varGeneral) + '</td>' +
+          '<td ' + td + '>' + n_(r.min) + ' – ' + n_(r.max) + '</td>' +
+          '<td ' + td + '><span style="color:#fff;background:' + (r.ok ? VERDE : ROJO) + ';border-radius:10px;padding:2px 8px;font-weight:bold;font-size:10px">' + (r.ok ? 'OK' : 'FUERA') + '</span></td></tr>';
       }).join('') + '</table>' : '') +
     (a.resumenVuelos && a.resumenVuelos.n ? h3('Comportamiento del vuelo') + '<table style="width:100%;border-collapse:collapse"><tr>' +
       kpi('Vuelos', a.resumenVuelos.n, a.resumenVuelos.drones + ' drones', VERDE_OSC) +
@@ -1202,6 +1216,22 @@ function pdfReporte_(a, u, nombre, g, fotos) {
       a.estabilidad.forEach((e, i) => {
         const r = tE.getRow(i + 1); r.getCell(0).editAsText().setBold(true);
         [[2, 3, e.b1.nivel], [5, 6, e.b2.nivel]].forEach(([c1, c2, n]) => { r.getCell(c1).editAsText().setBold(true).setForegroundColor(colN(n)); r.getCell(c2).editAsText().setBold(true).setForegroundColor(colN(n)); });
+      });
+    }
+
+    if ((a.todas || []).length) {
+      tituloDoc_(body, 'Todas las calibraciones (' + a.todas.length + ')');
+      const ex = body.appendParagraph('Cada repetición (R1, R2, R3…) realizada en el período, en orden de fecha y repetición. En rojo, lo que se sale de ±' + (a.tol * 100).toFixed(0) + ' %.');
+      ex.editAsText().setFontSize(9).setBold(false).setForegroundColor(GRIS).setFontFamily('Arial');
+      const tT = tablaDoc_(body, ['Fecha', 'Desc.', 'Dron', 'Labor', 'Supervisor', 'B1 L/min', 'B2 L/min', 'Var B1', 'Var B2', 'Var gral.', 'Rango por boquilla', 'Estado'],
+        a.todas.map(r => [r.fecha, r.descarga, r.dron, r.labor, r.supervisor, n_(r.b1), n_(r.b2), p_(r.varB1), p_(r.varB2), p_(r.varGeneral), n_(r.min) + ' – ' + n_(r.max), r.ok ? 'OK' : 'FUERA']),
+        [54, 30, 44, 44, 0, 40, 40, 42, 42, 42, 64, 40]);
+      const colV = x => x == null ? GRIS : Math.abs(x) > a.tol ? ROJO : VERDE;
+      a.todas.forEach((r, i) => {
+        const row = tT.getRow(i + 1); row.getCell(2).editAsText().setBold(true);
+        [[7, r.varB1], [8, r.varB2], [9, r.varGeneral]].forEach(([c, x]) => row.getCell(c).editAsText().setBold(true).setForegroundColor(colV(x)));
+        row.getCell(11).editAsText().setBold(true).setForegroundColor(r.ok ? VERDE : ROJO);
+        if (!r.ok) for (let c = 0; c < 12; c++) row.getCell(c).setBackgroundColor('#fdecea');
       });
     }
 
