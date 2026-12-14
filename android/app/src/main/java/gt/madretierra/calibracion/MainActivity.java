@@ -21,6 +21,8 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.JavascriptInterface;
+import android.util.Base64;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -53,6 +55,7 @@ public class MainActivity extends Activity {
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
+        web.addJavascriptInterface(new Puente(), "AndroidApp");
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setLoadWithOverviewMode(true);
@@ -249,5 +252,33 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
+    }
+
+    /** Puente para que la página guarde un archivo (Excel o PDF) y lo abra o comparta desde el teléfono. */
+    private class Puente {
+        @JavascriptInterface
+        public void guardarArchivo(String base64, String nombre, String mime) {
+            try {
+                File dir = new File(getCacheDir(), "reportes");
+                if (!dir.exists()) dir.mkdirs();
+                File f = new File(dir, nombre.replaceAll("[\\\\/:*?\"<>|]", "-"));
+                try (FileOutputStream out = new FileOutputStream(f)) { out.write(Base64.decode(base64, Base64.DEFAULT)); }
+                Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", f);
+                ui.post(() -> {
+                    Intent ver = new Intent(Intent.ACTION_VIEW);
+                    ver.setDataAndType(u, mime);
+                    ver.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent compartir = new Intent(Intent.ACTION_SEND);
+                    compartir.setType(mime);
+                    compartir.putExtra(Intent.EXTRA_STREAM, u);
+                    compartir.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent elegir = Intent.createChooser(compartir, "Guardar o enviar " + nombre);
+                    elegir.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{ver});
+                    try { startActivity(elegir); } catch (Exception e) { }
+                });
+            } catch (Exception e) {
+                ui.post(() -> new AlertDialog.Builder(MainActivity.this).setTitle("No se pudo guardar").setMessage(String.valueOf(e.getMessage())).setPositiveButton("OK", null).show());
+            }
+        }
     }
 }

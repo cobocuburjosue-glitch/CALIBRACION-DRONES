@@ -916,7 +916,7 @@ html[data-tema="oscuro"] .net-banner .nb-btn{background:rgba(255,255,255,.1)}
         <div class="filters">
           <div class="field"><label for="rDesde">Fecha inicial</label><input id="rDesde" type="date"></div>
           <div class="field"><label for="rHasta">Fecha final</label><input id="rHasta" type="date"></div>
-          <div class="field rep-bts" style="grid-column:span 2"><button class="btn" type="button" id="bVerRep">Ver reporte en pantalla</button><button class="btn ghost" type="button" id="bReporte">Generar y enviar a mi correo</button></div>
+          <div class="field rep-bts" style="grid-column:span 2"><button class="btn" type="button" id="bVerRep">Ver reporte en pantalla</button><button class="btn ghost" type="button" id="bReporte">Generar y enviar a mi correo</button><button class="btn ghost" type="button" id="bExcel">Descargar Excel (cálculos y repeticiones)</button></div>
         </div>
         <div class="field" style="margin-top:12px"><label>Formato del reporte</label>
           <div class="seg">
@@ -1685,6 +1685,189 @@ $('bReporte').onclick=async()=>{
     toast(`✓ Reporte enviado a ${j.enviadoA}`+(j.avisoPdf?` · ${j.avisoPdf}`:''), !!j.avisoPdf);
   }catch(e){ toast(e.message,1) }
   b.disabled=false; b.textContent='Generar y enviar a mi correo';
+};
+
+/* ================= Excel con fórmulas y repeticiones ================= */
+function cargarExcelJS(){
+  if(window.ExcelJS) return Promise.resolve();
+  return new Promise((ok,mal)=>{ const sc=document.createElement('script');
+    sc.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+    sc.onload=()=>ok(); sc.onerror=()=>mal(new Error('No se pudo cargar el generador de Excel (revise internet).')); document.head.appendChild(sc); });
+}
+function bajarArchivo(buf,nombre,mime){
+  const u8=new Uint8Array(buf);
+  if(window.AndroidApp&&AndroidApp.guardarArchivo){
+    let bin=''; for(let i=0;i<u8.length;i+=0x8000) bin+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));
+    AndroidApp.guardarArchivo(btoa(bin),nombre,mime); return;
+  }
+  const url=URL.createObjectURL(new Blob([u8],{type:mime})), a=document.createElement('a');
+  a.href=url; a.download=nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+async function excelCalibracion(desde,hasta){
+  await cargarExcelJS();
+  const j=await api('dashboard',{},{timeout:120000});
+  const tolG=+(S.cat&&S.cat.flujos&&S.cat.flujos.variacion)||0.05;
+  const orden=(a,b)=>String(a).localeCompare(String(b),'es',{numeric:true});
+  const nRep=r=>parseInt(String(r.descarga||'').replace(/\D/g,''),10)||1;
+  const enRango=(i)=>(!desde||i>=desde)&&(!hasta||i<=hasta);
+  const regs=(j.registros||[]).map(r=>Object.assign({},r,{iso:toISO(r.fecha)})).filter(r=>r.iso&&enRango(r.iso)&&r.b1!=null&&r.b2!=null)
+    .sort((a,b)=>a.iso.localeCompare(b.iso)||orden(a.dron,b.dron)||nRep(a)-nRep(b));
+  const vs=(j.vuelos||[]).map(v=>Object.assign({},v,{iso:toISO(v.fecha)})).filter(v=>v.iso&&enRango(v.iso))
+    .sort((a,b)=>a.iso.localeCompare(b.iso)||orden(a.dron,b.dron)||a.fila-b.fila);
+  if(!regs.length&&!vs.length) throw new Error('No hay calibraciones ni vuelos en esas fechas.');
+  const fechaD=i=>new Date(Date.UTC(+i.slice(0,4),+i.slice(5,7)-1,+i.slice(8,10)));
+  const VERDE='FF2E7D32', CLARO='FFE8F5E9', ROJO='FFFDE2E1';
+  const wb=new ExcelJS.Workbook(); wb.creator='Calibración de boquillas — Malezas y Madurantes'; wb.created=new Date();
+  const cab=(ws,cols)=>{ ws.columns=cols.map(c=>({header:c[0],key:c[1],width:c[2]||12,style:c[3]?{numFmt:c[3]}:{}}));
+    const h=ws.getRow(1); h.height=34; h.eachCell(c=>{ c.font={bold:true,color:{argb:'FFFFFFFF'}}; c.fill={type:'pattern',pattern:'solid',fgColor:{argb:VERDE}};
+      c.alignment={vertical:'middle',horizontal:'center',wrapText:true}; c.border={bottom:{style:'thin',color:{argb:'FF1B5E20'}}}; });
+    ws.views=[{state:'frozen',ySplit:1,xSplit:2}]; };
+  const semaforo=(ws,ref,ok,bad)=>ws.addConditionalFormatting({ref,rules:[
+    {type:'containsText',operator:'containsText',text:ok,priority:1,style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:CLARO}},font:{color:{argb:'FF1B5E20'},bold:true}}},
+    {type:'containsText',operator:'containsText',text:bad,priority:2,style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:ROJO}},font:{color:{argb:'FFB3261E'},bold:true}}}]});
+  const F=(f,result)=>({formula:f});
+
+  /* ---- 1) Resumen ---- */
+  const wr=wb.addWorksheet('Resumen',{properties:{tabColor:{argb:VERDE}}});
+  /* ---- 2) Calibraciones (todas las repeticiones) ---- */
+  const wc=wb.addWorksheet('Calibraciones');
+  cab(wc,[['Fecha','fecha',11,'dd/mm/yyyy'],['Dron','dron',10],['Repetición','rep',11],['N° de repetición del día','n',11,'0'],['Labor','labor',16],['Supervisor','sup',16],
+    ['L/ha teórico','lha',10,'0.00'],['Velocidad (m/s)','vel',10,'0.00'],['Ancho de faja (m)','ancho',10,'0.00'],['Tiempo de medición (min)','t',11,'0.00'],
+    ['Litros medidos B1','l1',10,'0.000'],['Litros medidos B2','l2',10,'0.000'],['Tolerancia (±)','tol',10,'0%'],
+    ['Caudal teórico (L/min)','q',11,'0.000'],['Caudal teórico por boquilla (L/min)','qb',12,'0.000'],['Mínimo permitido (L/min)','mn',11,'0.000'],['Máximo permitido (L/min)','mx',11,'0.000'],
+    ['Descarga B1 (L/min)','b1',11,'0.000'],['Descarga B2 (L/min)','b2',11,'0.000'],['Variación B1','v1',10,'+0.00%;-0.00%;0.00%'],['Variación B2','v2',10,'+0.00%;-0.00%;0.00%'],
+    ['Variación general','vg',10,'+0.00%;-0.00%;0.00%'],['Diferencia B1 − B2 (L/min)','dif',11,'0.000'],['Estado','est',18],
+    ['B1 ÷ teórico','r1',9,'0.000'],['B2 ÷ teórico','r2',9,'0.000'],['Observaciones','obs',28],['Registrado por','por',14]]);
+  regs.forEach((r,k)=>{
+    const i=k+2, t=r.tiempo>0?r.tiempo:1, vel=r.velMs!=null?r.velMs:(r.velKmh!=null?r.velKmh/3.6:null);
+    let tol=tolG; if(r.min!=null&&r.caudalBoq>0) tol=Math.round((1-r.min/r.caudalBoq)*1000)/1000;
+    const conPar=r.lhaTeorico>0&&vel>0&&r.ancho>0;
+    wc.addRow({fecha:fechaD(r.iso),dron:r.dron,rep:r.descarga||('R'+nRep(r)),n:nRep(r),labor:r.labor,sup:r.supervisor,
+      lha:r.lhaTeorico,vel:vel,ancho:r.ancho,t:t,l1:+(r.b1*t).toFixed(3),l2:+(r.b2*t).toFixed(3),tol:tol,
+      q:conPar?F(`G${i}*H${i}*I${i}*60/10000`):r.caudal,
+      qb:F(`N${i}/2`),mn:F(`O${i}*(1-M${i})`),mx:F(`O${i}*(1+M${i})`),
+      b1:F(`K${i}/J${i}`),b2:F(`L${i}/J${i}`),v1:F(`(R${i}-O${i})/O${i}`),v2:F(`(S${i}-O${i})/O${i}`),vg:F(`(R${i}+S${i}-N${i})/N${i}`),
+      dif:F(`R${i}-S${i}`),est:F(`IF(AND(R${i}>=P${i},R${i}<=Q${i},S${i}>=P${i},S${i}<=Q${i}),"DENTRO DE RANGO","FUERA DE RANGO")`),
+      r1:F(`R${i}/O${i}`),r2:F(`S${i}/O${i}`),obs:r.observaciones||'',por:r.registradoPor||''});
+  });
+  const nc=regs.length+1;
+  if(regs.length){
+    wc.autoFilter={from:'A1',to:'AB1'}; semaforo(wc,`X2:X${nc}`,'DENTRO','FUERA');
+    // franja por día-dron para que se vea dónde empieza cada grupo de repeticiones
+    let g=0, prev='';
+    regs.forEach((r,k)=>{ const key=r.iso+r.dron; if(key!==prev){g++;prev=key;} if(g%2===0) wc.getRow(k+2).eachCell({includeEmpty:true},c=>{ if(c.col<=28) c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF4F8F4'}}; }); });
+    ['N','O','P','Q','R','S','T','U','V','W','X'].forEach(L=>wc.getColumn(L).font={color:{argb:'FF0B3D91'}});
+  }
+
+  /* ---- 3) Repeticiones del día ---- */
+  const wd=wb.addWorksheet('Repeticiones del día',{properties:{tabColor:{argb:'FF66BB6A'}}});
+  const grupos=[]; const mapa={};
+  regs.forEach(r=>{ const k=r.iso+'|'+r.dron; if(!mapa[k]){ mapa[k]={iso:r.iso,dron:r.dron,labor:r.labor,rs:[]}; grupos.push(mapa[k]); } mapa[k].rs.push(r); });
+  const maxR=Math.max(1,...grupos.map(g=>g.rs.length));
+  const okR=r=>(r.b1>=r.min&&r.b1<=r.max&&r.b2>=r.min&&r.b2<=r.max)||(r.min==null&&/DENTRO/i.test(r.estado||''));
+  const pc=x=>x==null?'—':(x>0?'+':'')+(x*100).toFixed(1)+'%';
+  const colsD=[['Fecha','fecha',11,'dd/mm/yyyy'],['Dron','dron',10],['Labor','labor',16],['Repeticiones hechas','tot',12,'0'],['Dentro de rango','den',10,'0'],['Fuera de rango','fue',10,'0'],
+    ['¿Calibrado en R1?','r1ok',11],['Quedó calibrado en la repetición','enr',14],['Resultado final del día','fin',17]];
+  for(let x=1;x<=maxR;x++) colsD.push(['R'+x+'  (B1 / B2)','R'+x,20]);
+  cab(wd,colsD);
+  const rg=`Calibraciones!$A$2:$A$${nc}`, rd=`Calibraciones!$B$2:$B$${nc}`, rn=`Calibraciones!$D$2:$D$${nc}`, re=`Calibraciones!$X$2:$X$${nc}`;
+  grupos.forEach((g,k)=>{ const i=k+2, row={fecha:fechaD(g.iso),dron:g.dron,labor:g.labor,
+      tot:F(`COUNTIFS(${rg},A${i},${rd},B${i})`),den:F(`COUNTIFS(${rg},A${i},${rd},B${i},${re},"DENTRO DE RANGO")`),fue:F(`D${i}-E${i}`),
+      r1ok:F(`IF(COUNTIFS(${rg},A${i},${rd},B${i},${rn},1,${re},"DENTRO DE RANGO")>0,"SÍ","NO")`),
+      enr:F(`IF(E${i}=0,"No quedó","R"&_xlfn.MINIFS(${rn},${rg},A${i},${rd},B${i},${re},"DENTRO DE RANGO"))`),
+      fin:F(`IF(COUNTIFS(${rg},A${i},${rd},B${i},${rn},_xlfn.MAXIFS(${rn},${rg},A${i},${rd},B${i}),${re},"DENTRO DE RANGO")>0,"CALIBRADO","NO CALIBRADO")`)};
+    g.rs.forEach((r,x)=>row['R'+(x+1)]=`${r.descarga||'R'+nRep(r)}: ${pc(r.varB1)} / ${pc(r.varB2)}  ${okR(r)?'✓ DENTRO':'✗ FUERA'}`);
+    wd.addRow(row); });
+  const nd=grupos.length+1;
+  if(grupos.length){
+    wd.autoFilter={from:'A1',to:{row:1,column:colsD.length}};
+    wd.addConditionalFormatting({ref:`G2:I${nd}`,rules:[
+      {type:'expression',formulae:['OR(G2="NO",G2="NO CALIBRADO",G2="No quedó")'],priority:1,style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:ROJO}},font:{color:{argb:'FFB3261E'},bold:true}}},
+      {type:'expression',formulae:['OR(G2="SÍ",G2="CALIBRADO",LEFT(G2,1)="R")'],priority:2,style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:CLARO}},font:{color:{argb:'FF1B5E20'},bold:true}}}]});
+    const ultCol=wd.getColumn(colsD.length).letter;
+    semaforo(wd,`J2:${ultCol}${nd}`,'DENTRO','FUERA');
+  }
+
+  /* ---- 4) Estabilidad por boquilla (CV) ---- */
+  const we=wb.addWorksheet('Estabilidad (CV)');
+  cab(we,[['Dron','dron',10],['Calibraciones','n',11,'0'],['Promedio B1 ÷ teórico','m1',12,'0.000'],['CV Boquilla 1','cv1',11,'0.0%'],['Estado B1','e1',12],['Var B1 mínima','a1',10,'+0.0%;-0.0%'],['Var B1 máxima','b1',10,'+0.0%;-0.0%'],
+    ['Promedio B2 ÷ teórico','m2',12,'0.000'],['CV Boquilla 2','cv2',11,'0.0%'],['Estado B2','e2',12],['Var B2 mínima','a2',10,'+0.0%;-0.0%'],['Var B2 máxima','b2',10,'+0.0%;-0.0%']]);
+  const dronesC=[...new Set(regs.map(r=>r.dron))].sort(orden);
+  const cR=L=>`Calibraciones!$${L}$2:$${L}$${nc}`;
+  dronesC.forEach((d,k)=>{ const i=k+2;
+    const cv=(m,L)=>F(`IF(B${i}<2,"",SQRT(SUMPRODUCT((${cR('B')}=A${i})*(${cR(L)}-${m}${i})^2)/(B${i}-1))/${m}${i})`);
+    const est=c=>F(`IF(B${i}<3,"Pocas calibraciones",IF(${c}${i}<=0.03,"Estable",IF(${c}${i}<=0.05,"Vigilar","Revisar")))`);
+    we.addRow({dron:d,n:F(`COUNTIF(${cR('B')},A${i})`),
+      m1:F(`AVERAGEIF(${cR('B')},A${i},${cR('Y')})`),cv1:cv('C','Y'),e1:est('D'),a1:F(`_xlfn.MINIFS(${cR('T')},${cR('B')},A${i})`),b1:F(`_xlfn.MAXIFS(${cR('T')},${cR('B')},A${i})`),
+      m2:F(`AVERAGEIF(${cR('B')},A${i},${cR('Z')})`),cv2:cv('H','Z'),e2:est('I'),a2:F(`_xlfn.MINIFS(${cR('U')},${cR('B')},A${i})`),b2:F(`_xlfn.MAXIFS(${cR('U')},${cR('B')},A${i})`)}); });
+  if(dronesC.length){ const ne=dronesC.length+1; ['E','J'].forEach(L=>we.addConditionalFormatting({ref:`${L}2:${L}${ne}`,rules:[
+    {type:'containsText',operator:'containsText',text:'Estable',priority:1,style:{font:{color:{argb:'FF1B5E20'},bold:true}}},
+    {type:'containsText',operator:'containsText',text:'Vigilar',priority:2,style:{font:{color:{argb:'FFB26A00'},bold:true}}},
+    {type:'containsText',operator:'containsText',text:'Revisar',priority:3,style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:ROJO}},font:{color:{argb:'FFB3261E'},bold:true}}}]})); }
+
+  /* ---- 5) Vuelos ---- */
+  const wv=wb.addWorksheet('Vuelos');
+  cab(wv,[['Fecha','fecha',11,'dd/mm/yyyy'],['Dron','dron',10],['Labor','labor',16],['Supervisor','sup',16],['Calibración usada','cal',12],['Área del polígono (ha)','ap',11,'0.00'],
+    ['L/ha teórico','lt',10,'0.00'],['Carga inicial (L)','ca',10,'0.00'],['Área real (ha)','ar',10,'0.00'],['Litros aplicados','la',10,'0.00'],['Litros devueltos','ld',10,'0.00'],['Tolerancia (±)','tol',10,'0%'],
+    ['L/ha real','lr',10,'0.00'],['% Variación L/ha','vl',11,'+0.00%;-0.00%;0.00%'],['Litros consumidos (L)','co',11,'0.00'],['% Variación de caudal','vc',11,'+0.00%;-0.00%;0.00%'],['Estado','est',16],['Observaciones','obs',28]]);
+  vs.forEach((v,k)=>{ const i=k+2; wv.addRow({fecha:fechaD(v.iso),dron:v.dron,labor:v.labor,sup:v.supervisor,cal:v.calibracion,ap:v.areaPoligono,lt:v.lhaTeorico,ca:v.carga,ar:v.areaReal,la:v.aplicados,ld:v.devueltos,tol:tolG,
+    lr:F(`IF(I${i}>0,J${i}/I${i},"")`),vl:F(`IF(AND(G${i}>0,I${i}>0),(M${i}-G${i})/G${i},"")`),co:F(`H${i}-K${i}`),vc:F(`IF(H${i}>0,(J${i}-O${i})/H${i},"")`),
+    est:F(`IF(N${i}="","",IF(ABS(N${i})<=L${i},"DENTRO DE RANGO","FUERA DE RANGO"))`),obs:v.observaciones||''}); });
+  if(vs.length){ wv.autoFilter={from:'A1',to:'R1'}; semaforo(wv,`Q2:Q${vs.length+1}`,'DENTRO','FUERA'); ['M','N','O','P','Q'].forEach(L=>wv.getColumn(L).font={color:{argb:'FF0B3D91'}}); }
+
+  /* ---- Resumen (al inicio) ---- */
+  wr.columns=[{width:38},{width:22},{width:62}];
+  const tit=wr.addRow(['Calibración de boquillas de drones — datos y cálculos']); tit.font={bold:true,size:16,color:{argb:VERDE}};
+  wr.addRow([`Período: ${desde?fechaTxt(desde):'inicio'} al ${hasta?fechaTxt(hasta):'hoy'} · generado el ${new Date().toLocaleDateString('es-GT')} por ${S.user.nombre||S.user.usuario||''}`]).font={color:{argb:'FF56635A'}};
+  wr.addRow([]);
+  const sub=t=>{ const r=wr.addRow([t]); r.font={bold:true,size:12,color:{argb:'FFFFFFFF'}}; [1,2,3].forEach(c=>r.getCell(c).fill={type:'pattern',pattern:'solid',fgColor:{argb:VERDE}}); };
+  sub('Totales (se calculan con fórmulas de las otras hojas)');
+  const tot=(t,f,fmt,nota)=>{ const r=wr.addRow([t,{formula:f},nota||'']); if(fmt) r.getCell(2).numFmt=fmt; r.getCell(2).font={bold:true,color:{argb:'FF0B3D91'}}; r.getCell(2).alignment={horizontal:'center'}; };
+  tot('Calibraciones (todas las repeticiones)',`COUNTA(Calibraciones!$B$2:$B$${Math.max(2,nc)})`,'0','Cada fila de la hoja Calibraciones es una repetición (R1, R2, R3…).');
+  tot('Dentro de rango',`COUNTIF(Calibraciones!$X$2:$X$${Math.max(2,nc)},"DENTRO DE RANGO")`,'0');
+  tot('Fuera de rango',`COUNTIF(Calibraciones!$X$2:$X$${Math.max(2,nc)},"FUERA DE RANGO")`,'0');
+  tot('% dentro de rango',`IFERROR(B6/B5,0)`,'0.0%');
+  tot('Días-dron calibrados',`COUNTA('Repeticiones del día'!$B$2:$B$${Math.max(2,nd)})`,'0','Un día-dron = un dron calibrado en una fecha.');
+  tot('Promedio de repeticiones por día-dron',`IFERROR(AVERAGE('Repeticiones del día'!$D$2:$D$${Math.max(2,nd)}),0)`,'0.0');
+  tot('Máximo de repeticiones en un día',`IFERROR(MAX('Repeticiones del día'!$D$2:$D$${Math.max(2,nd)}),0)`,'0');
+  tot('Días-dron calibrados en la R1',`COUNTIF('Repeticiones del día'!$G$2:$G$${Math.max(2,nd)},"SÍ")`,'0','Quedó dentro de rango a la primera.');
+  tot('Días-dron que terminaron CALIBRADOS',`COUNTIF('Repeticiones del día'!$I$2:$I$${Math.max(2,nd)},"CALIBRADO")`,'0','La última repetición del día quedó dentro de rango.');
+  tot('Vuelos registrados',`COUNTA(Vuelos!$B$2:$B$${Math.max(2,vs.length+1)})`,'0');
+  wr.addRow([]);
+  sub('Cómo se calculó cada columna (hoja Calibraciones)');
+  const h2=wr.addRow(['Columna','Fórmula de Excel (fila 2)','Qué significa']); h2.font={bold:true};
+  [['N · Caudal teórico (L/min)','=G2*H2*I2*60/10000','L/ha × velocidad (m/s) × ancho (m) × 60 ÷ 10 000'],
+   ['O · Caudal teórico por boquilla','=N2/2','El dron tiene 2 boquillas: el caudal se reparte a la mitad'],
+   ['P · Mínimo permitido','=O2*(1-M2)','Caudal por boquilla menos la tolerancia'],
+   ['Q · Máximo permitido','=O2*(1+M2)','Caudal por boquilla más la tolerancia'],
+   ['R · Descarga B1 (L/min)','=K2/J2','Litros medidos en la boquilla 1 ÷ minutos de medición'],
+   ['S · Descarga B2 (L/min)','=L2/J2','Litros medidos en la boquilla 2 ÷ minutos de medición'],
+   ['T · Variación B1','=(R2-O2)/O2','Cuánto se aleja la boquilla 1 del teórico (en %)'],
+   ['U · Variación B2','=(S2-O2)/O2','Cuánto se aleja la boquilla 2 del teórico (en %)'],
+   ['V · Variación general','=(R2+S2-N2)/N2','Las dos boquillas juntas contra el caudal teórico total'],
+   ['X · Estado','=IF(AND(R2>=P2,R2<=Q2,S2>=P2,S2<=Q2),"DENTRO DE RANGO","FUERA DE RANGO")','Dentro solo si las DOS boquillas quedan entre el mínimo y el máximo'],
+   ['Repeticiones del día · D','=COUNTIFS(fecha, dron)','Cuántas repeticiones (R1, R2…) se hicieron ese día a ese dron'],
+   ['Repeticiones del día · H','=MINIFS(N° repetición, fecha, dron, "DENTRO")','Primera repetición en la que quedó dentro de rango'],
+   ['Estabilidad · CV','=Desviación estándar ÷ promedio de (descarga ÷ teórico)','≤ 3 % Estable · 3–5 % Vigilar · > 5 % Revisar'],
+   ['Vuelos · L/ha real','=Litros aplicados ÷ área real',''],
+   ['Vuelos · % Variación L/ha','=(L/ha real − L/ha teórico) ÷ L/ha teórico',''],
+   ['Vuelos · % Variación de caudal','=(Aplicados − (Carga − Devueltos)) ÷ Carga','']].forEach(x=>{ const r=wr.addRow(x); r.getCell(2).font={name:'Consolas',color:{argb:'FF0B3D91'}}; r.alignment={wrapText:true,vertical:'top'}; });
+  wr.addRow([]);
+  wr.addRow(['Las celdas en azul son fórmulas: si cambia un dato (litros, tiempo, velocidad…) el resultado se recalcula solo. Los "Litros medidos" = descarga registrada × tiempo de medición.']).font={italic:true,color:{argb:'FF56635A'}};
+
+  wb.calcProperties.fullCalcOnLoad=true;
+  const buf=await wb.xlsx.writeBuffer();
+  const nom=`Calibracion_boquillas_${desde||'inicio'}_a_${hasta||'hoy'}.xlsx`;
+  bajarArchivo(buf,nom,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return {cal:regs.length,dias:grupos.length,vuelos:vs.length};
+}
+$('bExcel').onclick=async()=>{
+  const d=$('rDesde').value, h=$('rHasta').value;
+  if(d&&h&&d>h) return toast('La fecha inicial es mayor que la final',1);
+  const b=$('bExcel'); b.disabled=true; b.innerHTML='<span class="spin"></span>Armando Excel…';
+  try{ const r=await excelCalibracion(d,h); toast(`✓ Excel listo: ${r.cal} repeticiones de calibración · ${r.dias} días-dron · ${r.vuelos} vuelos`); }
+  catch(e){ toast(e.message,1) }
+  b.disabled=false; b.textContent='Descargar Excel (cálculos y repeticiones)';
 };
 
 /* ================= modelo del drone (para la imagen) ================= */

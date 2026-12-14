@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="fotos" path="fotos/" />
     <cache-path name="actualizaciones" path="actualizaciones/" />
+    <cache-path name="reportes" path="reportes/" />
 </paths>
