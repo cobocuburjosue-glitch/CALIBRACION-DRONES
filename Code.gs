@@ -890,7 +890,7 @@ function analizar_(desde, hasta) {
   return { desde: desde, hasta: hasta, tol: tol, total: tot, dentro: totDentro, drones: drones, hallazgos: hall, recomendaciones: rec, vuelos: vue.length,
     observaciones: obs, resumenVuelos: resumenVuelos, serieTiempo: serieTiempo, listaVuelos: listaVuelos,
     estabilidad: estab, relacion: relacion, fotos: fotos,
-    todas: calOrd.map(r => ({ fecha: r.fecha, descarga: r.descarga, dron: r.dron, labor: r.labor || '', supervisor: r.supervisor || '',
+    todas: calOrd.slice().sort((x, y) => String(x.dron).localeCompare(String(y.dron), 'es', { numeric: true }) || (x.iso < y.iso ? -1 : x.iso > y.iso ? 1 : 0) || ((parseInt(String(x.descarga).replace(/\D/g, ''), 10) || 0) - (parseInt(String(y.descarga).replace(/\D/g, ''), 10) || 0))).map(r => ({ fecha: r.fecha, descarga: r.descarga, dron: r.dron, labor: r.labor || '', supervisor: r.supervisor || '',
       b1: r.b1, b2: r.b2, varB1: r.varB1, varB2: r.varB2, varGeneral: r.varGeneral, min: r.min, max: r.max,
       ok: /DENTRO/i.test(r.estado || '') })) };
 }
@@ -933,32 +933,21 @@ function htmlReporte_(a, u, modo, g, fotos) {
     '<table style="width:100%;border-collapse:collapse;border-bottom:4px solid ' + VERDE + '"><tr>' +
     '<td style="width:60px;padding:8px 10px 10px 0;vertical-align:middle"><img src="' + logo + '" alt="Ingenio Madre Tierra" width="44" style="display:block"></td>' +
     '<td style="vertical-align:middle;padding-bottom:6px"><div style="font-size:11px;letter-spacing:.18em;color:' + VERDE + ';font-weight:bold">INGENIO MADRE TIERRA · MALEZAS Y MADURANTES</div>' +
-    '<div style="font-size:22px;font-weight:bold;color:' + VERDE_OSC + ';margin-top:2px">Reporte de calibración de boquillas por dron</div>' +
+    '<div style="font-size:22px;font-weight:bold;color:' + VERDE_OSC + ';margin-top:2px">Reporte de Verificación drones</div>' +
     '<div style="font-size:12px;color:' + GRIS + ';margin-top:3px">Período: <b style="color:#1b1e21">' + dmy_(a.desde) + ' al ' + dmy_(a.hasta) + '</b> · Generado por ' + h_(u.nombre) + ' el ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm') + '</div></td></tr></table>' +
     '<table style="width:100%;border-collapse:collapse;margin-top:12px"><tr>' +
-    kpi('Calibraciones', a.total, conN + ' drones', VERDE_OSC) +
+    kpi('Verificaciones', a.total, conN + ' drones', VERDE_OSC) +
     kpi('Dentro de rango', a.total ? pa_(pctOk, 0) : '—', a.dentro + ' de ' + a.total, pctOk >= 0.8 ? VERDE : pctOk >= 0.5 ? AMBAR : ROJO) +
-    kpi('Drones calibrados', nCalibrados, 'de ' + conN + ' quedaron dentro de rango al final', nCalibrados === conN ? VERDE : AMBAR) +
+    kpi('Drones dentro de rango', nCalibrados, 'de ' + conN + ' en su última verificación', nCalibrados === conN ? VERDE : AMBAR) +
     '</tr></table>' +
-    h3('Hallazgos principales') + '<ul style="margin:0 0 0 18px;padding:0;font-size:13px;line-height:1.6">' + a.hallazgos.map(x => '<li>' + x + '</li>').join('') + '</ul>' +
-    (a.recomendaciones.length ? h3('Recomendaciones') + '<ul style="margin:0 0 0 18px;padding:0;font-size:13px;line-height:1.6">' + a.recomendaciones.map(x => '<li>' + x + '</li>').join('') + '</ul>' : '') +
-    h3('Detalle por dron — calibraciones') +
+    h3('Detalle por dron — verificaciones') +
+    '<p style="font-size:12px;color:' + GRIS + ';margin:0 0 8px"><b>Son promedios de todas las verificaciones del período</b> (no solo la última). La última verificación de cada dron aparece en la última columna.</p>' +
     '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><tr>' +
-    ['Dron', 'Estado', 'Calib.', '% dentro de rango', 'Var. prom. B1', 'Var. prom. B2', '|Var. gral.| prom.', 'Var. máx.', 'Desbalance B1–B2', 'Fuera B1 / B2', 'Última calibración'].map(x => '<th ' + th + '>' + x + '</th>').join('') +
+    ['Dron', 'Estado', 'Verif.', '% dentro de rango', 'Var. prom. B1', 'Var. prom. B2', '|Var. gral.| prom.', 'Var. máx.', 'Desbalance B1–B2', 'Fuera B1 / B2', 'Última verificación'].map(x => '<th ' + th + '>' + x + '</th>').join('') +
     '</tr>' + (filas || '<tr><td ' + td + ' colspan="11">Sin datos</td></tr>') + '</table></div>' +
-    (g.boquillas || g.tiempo ? h3('Gráficas de calibración') + img('boquillas') + img('tiempo') : '') +
-    ((a.estabilidad || []).length ? h3('Estabilidad por boquilla (CV %)') +
-      '<p style="font-size:12px;color:' + GRIS + ';margin:0 0 8px">El coeficiente de variación mide qué tan pareja es la descarga de cada boquilla entre calibraciones: ' +
-      '<b style="color:' + VERDE + '">≤ 3 % Estable</b> · <b style="color:' + AMBAR + '">3–5 % Vigilar</b> · <b style="color:' + ROJO + '">&gt; 5 % Revisar</b> (desgaste, obstrucción o presión irregular).</p>' +
-      '<table style="border-collapse:collapse;width:100%"><tr>' + ['Dron', 'Calib.', 'CV Boquilla 1', 'Rango B1', 'CV Boquilla 2', 'Rango B2'].map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>' +
-      a.estabilidad.map((e, i) => {
-        const c = b => { const col = { 'Estable': VERDE, 'Vigilar': AMBAR, 'Revisar': ROJO }[e[b].nivel] || GRIS;
-          return '<td ' + td + '><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + col + ';margin-right:6px;vertical-align:middle"></span><b style="color:' + col + '">' + (isNaN(e[b].cv) ? '—' : pa_(e[b].cv, 1)) + '</b> <span style="color:' + GRIS + '">' + e[b].nivel + '</span></td>'; };
-        return '<tr style="background:' + (i % 2 ? '#f7faf6' : '#fff') + '"><td ' + td + '><b>' + h_(e.dron) + '</b></td><td ' + td + '>' + e.n + '</td>' +
-          c('b1') + '<td ' + td + '>' + p_(e.b1.min, 1) + ' a ' + p_(e.b1.max, 1) + '</td>' + c('b2') + '<td ' + td + '>' + p_(e.b2.min, 1) + ' a ' + p_(e.b2.max, 1) + '</td></tr>';
-      }).join('') + '</table>' : '') +
-    ((a.todas || []).length ? h3('Todas las calibraciones (' + a.todas.length + ')') +
-      '<p style="font-size:12px;color:' + GRIS + ';margin:0 0 8px">Cada repetición (R1, R2, R3…) realizada en el período, en orden de fecha y repetición. En rojo, lo que se sale de ±' + (a.tol * 100).toFixed(0) + ' %.</p>' +
+    (g.boquillas || g.todas ? h3('Gráficas de verificación') + (g.boquillas ? '<p style="font-size:12px;color:' + GRIS + ';margin:0">Promedio de todas las verificaciones de cada dron. Color fuerte = Boquilla 1 · claro = Boquilla 2.</p>' : '') + img('boquillas') + (g.todas ? '<p style="font-size:12px;color:' + GRIS + ';margin:10px 0 0">Todas las verificaciones, por dron y de la repetición 1 a la última.</p>' : '') + img('todas') : '') +
+    ((a.todas || []).length ? h3('Todas las verificaciones (' + a.todas.length + ')') +
+      '<p style="font-size:12px;color:' + GRIS + ';margin:0 0 8px">Cada repetición (R1, R2, R3…) realizada en el período, ordenadas por dron y, en cada uno, de la repetición 1 a la última. En rojo, lo que se sale de ±' + (a.tol * 100).toFixed(0) + ' %.</p>' +
       '<table style="border-collapse:collapse;width:100%"><tr>' + ['Fecha', 'Desc.', 'Dron', 'Labor', 'Supervisor', 'B1 L/min', 'B2 L/min', 'Var B1', 'Var B2', 'Var gral.', 'Rango por boquilla', 'Estado'].map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>' +
       a.todas.map((r, i) => {
         const cvr = x => 'style="padding:6px;border-top:1px solid #dfe2dc;font-size:11px;font-weight:bold;color:' + (x == null ? GRIS : Math.abs(x) > a.tol ? ROJO : VERDE) + '"';
@@ -968,23 +957,15 @@ function htmlReporte_(a, u, modo, g, fotos) {
           '<td ' + td + '>' + n_(r.min) + ' – ' + n_(r.max) + '</td>' +
           '<td ' + td + '><span style="color:#fff;background:' + (r.ok ? VERDE : ROJO) + ';border-radius:10px;padding:2px 8px;font-weight:bold;font-size:10px">' + (r.ok ? 'OK' : 'FUERA') + '</span></td></tr>';
       }).join('') + '</table>' : '') +
+    (g.rango ? h3('Verificaciones dentro y fuera de rango por dron') + '<p style="font-size:12px;color:' + GRIS + ';margin:0">Cuántas veces se verificaron las boquillas de cada dron y cuántas quedaron dentro o fuera del rango.</p>' + img('rango') : '') +
     (a.resumenVuelos && a.resumenVuelos.n ? h3('Comportamiento del vuelo') + '<table style="width:100%;border-collapse:collapse"><tr>' +
       kpi('Vuelos', a.resumenVuelos.n, a.resumenVuelos.drones + ' drones', VERDE_OSC) +
       kpi('Dentro de rango L/ha', isNaN(a.resumenVuelos.pct) ? '—' : pa_(a.resumenVuelos.pct, 0), a.resumenVuelos.dentro + ' de ' + a.resumenVuelos.n + ' dentro de ±' + (a.tol * 100).toFixed(0) + '%', a.resumenVuelos.pct >= 0.8 ? VERDE : a.resumenVuelos.pct >= 0.5 ? AMBAR : ROJO) +
       kpi('Var. L/ha promedio', p_(a.resumenVuelos.promVar), 'real vs teórico', Math.abs(a.resumenVuelos.promVar) <= a.tol ? VERDE : ROJO) +
       kpi('Var. caudal promedio', p_(a.resumenVuelos.promVarQ), 'aplicado vs consumo', Math.abs(a.resumenVuelos.promVarQ) <= a.tol ? VERDE : ROJO) +
       '</tr></table>' + img('lha') + img('vuelos') : '') +
-    (conV.length ? h3('Vuelos del drone en el período') + '<table style="border-collapse:collapse;width:100%"><tr>' +
-      ['Dron', 'Vuelos', 'Var. L/ha prom.', '|Var. L/ha| prom.', 'Var. caudal prom.', 'Vuelos fuera de rango'].map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>' + filasV + '</table>' : '') +
-    ((a.relacion || []).length ? h3('Relación calibración — vuelo') +
-      '<p style="font-size:12px;color:' + GRIS + ';margin:0 0 8px">Referencia para saber si el dron quedó bien durante el vuelo: compara la calibración de ese día con lo que aplicó en vuelo.</p>' +
-      '<table style="border-collapse:collapse;width:100%"><tr>' + ['Fecha', 'Dron', 'Calibración ref.', 'Var. calibración', 'Var. L/ha vuelo', 'Diagnóstico'].map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>' +
-      a.relacion.map((r, i) => '<tr style="background:' + (i % 2 ? '#f7faf6' : '#fff') + '"><td ' + td + '>' + r.fecha + '</td><td ' + td + '><b>' + h_(r.dron) + '</b></td>' +
-        '<td ' + td + '>' + h_(r.calRef) + ' · <b style="color:' + (r.calOk ? VERDE : r.calOk === false ? ROJO : GRIS) + '">' + r.calEstado + '</b></td>' +
-        '<td ' + td + '>' + p_(r.calVar) + '</td><td ' + td + '><b style="color:' + (r.vueOk ? VERDE : r.vueOk === false ? ROJO : GRIS) + '">' + p_(r.vueVar) + '</b></td>' +
-        '<td ' + td + '><b style="color:' + r.color + '">' + h_(r.diag) + '</b></td></tr>').join('') + '</table>' : '') +
     (obs ? h3('Observaciones de campo') + '<table style="border-collapse:collapse;width:100%"><tr>' + ['Fecha', 'Dron', 'Registro', 'Observación'].map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>' + obs + '</table>' : '') +
-    (fotos.length ? h3('Fotos de calibración (' + fotos.length + (a.fotosRecortadas ? ', las más recientes' : '') + ')') +
+    (fotos.length ? h3('Fotos de verificación (' + fotos.length + (a.fotosRecortadas ? ', las más recientes' : '') + ')') +
       '<table style="border-collapse:collapse;width:100%"><tr>' + fotos.map((f, i) => {
         const src = modo === 'correo' ? (f.mini ? 'cid:foto_' + i : '') : (f.mini ? 'data:' + ((f.mini.getContentType && f.mini.getContentType()) || 'image/png') + ';base64,' + Utilities.base64Encode(f.mini.getBytes()) : '');
         const ok = /DENTRO/i.test(f.estado);
@@ -1160,12 +1141,12 @@ function pdfReporte_(a, u, nombre, g, fotos) {
     hp.appendText('   INGENIO MADRE TIERRA · Malezas y Madurantes').setFontSize(9).setBold(true).setForegroundColor(VERDE).setFontFamily('Arial');
     const ft = doc.addFooter();
     const fp = ft.getNumChildren() ? ft.getChild(0).asParagraph() : ft.appendParagraph('');
-    fp.setText('Reporte de calibración de boquillas · ' + dmy_(a.desde) + ' al ' + dmy_(a.hasta));
+    fp.setText('Reporte de Verificación drones · ' + dmy_(a.desde) + ' al ' + dmy_(a.hasta));
     fp.setAlignment(DocumentApp.HorizontalAlignment.RIGHT);
     fp.editAsText().setFontSize(8).setForegroundColor(GRIS).setFontFamily('Arial');
 
     const t0 = body.getChild(0).asParagraph();
-    t0.setText('Reporte de calibración de boquillas por dron');
+    t0.setText('Reporte de Verificación drones');
     t0.editAsText().setFontSize(20).setBold(true).setForegroundColor(VERDE_OSC).setFontFamily('Arial');
     const sub = body.appendParagraph('Período: ' + dmy_(a.desde) + ' al ' + dmy_(a.hasta) + '  ·  Generado por ' + u.nombre + ' el ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm'));
     sub.editAsText().setFontSize(10).setBold(false).setForegroundColor(GRIS).setFontFamily('Arial');
@@ -1173,21 +1154,16 @@ function pdfReporte_(a, u, nombre, g, fotos) {
     // KPIs
     const conN = a.drones.filter(d => d.n).length, pctOk = a.total ? a.dentro / a.total : 0;
     const nCalibrados = a.drones.filter(d => d.ultimo && /DENTRO/i.test(d.ultimo.estado)).length;
-    const kp = [['CALIBRACIONES', String(a.total), conN + ' drones', VERDE_OSC],
+    const kp = [['VERIFICACIONES', String(a.total), conN + ' drones', VERDE_OSC],
                 ['DENTRO DE RANGO', a.total ? pa_(pctOk, 0) : '—', a.dentro + ' de ' + a.total, pctOk >= 0.8 ? VERDE : pctOk >= 0.5 ? AMBAR : ROJO],
-                ['DRONES CALIBRADOS', String(nCalibrados), 'de ' + conN + ' quedaron dentro de rango al final', nCalibrados === conN ? VERDE : AMBAR]];
+                ['DRONES DENTRO DE RANGO', String(nCalibrados), 'de ' + conN + ' en su última verificación', nCalibrados === conN ? VERDE : AMBAR]];
     kpisDoc_(body, kp);
 
-    tituloDoc_(body, 'Hallazgos principales');
-    a.hallazgos.forEach(hx => { const li = body.appendListItem(''); rico_(li, hx); li.setGlyphType(DocumentApp.GlyphType.BULLET); li.editAsText().setFontSize(10).setForegroundColor('#1b1e21').setFontFamily('Arial'); });
-    if (a.recomendaciones.length) {
-      tituloDoc_(body, 'Recomendaciones');
-      a.recomendaciones.forEach(hx => { const li = body.appendListItem(''); rico_(li, hx); li.setGlyphType(DocumentApp.GlyphType.BULLET); li.editAsText().setFontSize(10).setForegroundColor('#1b1e21').setFontFamily('Arial'); });
-    }
-
-    tituloDoc_(body, 'Detalle por dron — calibraciones');
+    tituloDoc_(body, 'Detalle por dron — verificaciones');
+    const exD = body.appendParagraph('Son promedios de todas las verificaciones del período (no solo la última). La última verificación de cada dron aparece en la última columna.');
+    exD.editAsText().setFontSize(9).setBold(false).setForegroundColor(GRIS).setFontFamily('Arial');
     const tD = tablaDoc_(body,
-      ['Dron', 'Estado', 'Calib.', '% dentro', 'Var. B1', 'Var. B2', '|Var. gral.|', 'Var. máx.', 'Desbalance', 'Fuera B1/B2', 'Última calibración'],
+      ['Dron', 'Estado', 'Verif.', '% dentro', 'Var. B1', 'Var. B2', '|Var. gral.|', 'Var. máx.', 'Desbalance', 'Fuera B1/B2', 'Última verificación'],
       a.drones.map(d => [d.dron, d.clase, String(d.n), d.n ? pa_(d.pctDentro, 0) : '—', p_(d.promB1), p_(d.promB2), pa_(d.promAbsGen, 2), pa_(d.maxAbs, 1), pa_(d.desbalance, 1), d.fuera1 + ' / ' + d.fuera2,
         d.ultimo ? d.ultimo.fecha + ' ' + d.ultimo.descarga + ' · ' + (/DENTRO/i.test(d.ultimo.estado) ? 'OK' : 'FUERA') : '—']),
       [52, 64, 40, 52, 54, 54, 60, 52, 60, 58, 0]);
@@ -1199,29 +1175,18 @@ function pdfReporte_(a, u, nombre, g, fotos) {
       if (d.ultimo) r.getCell(10).editAsText().setForegroundColor(/DENTRO/i.test(d.ultimo.estado) ? VERDE : ROJO);
     });
 
-    if (g.boquillas || g.tiempo) {
-      tituloDoc_(body, 'Gráficas de calibración');
+    if (g.boquillas) {
+      tituloDoc_(body, 'Gráfica de verificación — promedio');
       imagenDoc_(body, g.boquillas);
-      imagenDoc_(body, g.tiempo);
     }
-
-    if ((a.estabilidad || []).length) {
-      tituloDoc_(body, 'Estabilidad por boquilla (CV %)');
-      const ex = body.appendParagraph('Coeficiente de variación de la descarga de cada boquilla entre calibraciones: ≤ 3 % Estable · 3–5 % Vigilar · > 5 % Revisar (desgaste, obstrucción o presión irregular).');
-      ex.editAsText().setFontSize(9).setBold(false).setForegroundColor(GRIS).setFontFamily('Arial');
-      const tE = tablaDoc_(body, ['Dron', 'Calib.', 'CV Boquilla 1', 'Estado B1', 'Rango B1', 'CV Boquilla 2', 'Estado B2', 'Rango B2'],
-        a.estabilidad.map(e => [e.dron, String(e.n), isNaN(e.b1.cv) ? '—' : pa_(e.b1.cv, 1), e.b1.nivel, p_(e.b1.min, 1) + ' a ' + p_(e.b1.max, 1),
-                                isNaN(e.b2.cv) ? '—' : pa_(e.b2.cv, 1), e.b2.nivel, p_(e.b2.min, 1) + ' a ' + p_(e.b2.max, 1)]));
-      const colN = n => ({ 'Estable': VERDE, 'Vigilar': AMBAR, 'Revisar': ROJO }[n] || GRIS);
-      a.estabilidad.forEach((e, i) => {
-        const r = tE.getRow(i + 1); r.getCell(0).editAsText().setBold(true);
-        [[2, 3, e.b1.nivel], [5, 6, e.b2.nivel]].forEach(([c1, c2, n]) => { r.getCell(c1).editAsText().setBold(true).setForegroundColor(colN(n)); r.getCell(c2).editAsText().setBold(true).setForegroundColor(colN(n)); });
-      });
+    if (g.todas) {
+      tituloDoc_(body, 'Todas las verificaciones por dron');
+      imagenDoc_(body, g.todas);
     }
 
     if ((a.todas || []).length) {
-      tituloDoc_(body, 'Todas las calibraciones (' + a.todas.length + ')');
-      const ex = body.appendParagraph('Cada repetición (R1, R2, R3…) realizada en el período, en orden de fecha y repetición. En rojo, lo que se sale de ±' + (a.tol * 100).toFixed(0) + ' %.');
+      tituloDoc_(body, 'Todas las verificaciones (' + a.todas.length + ')');
+      const ex = body.appendParagraph('Cada repetición (R1, R2, R3…) realizada en el período, ordenadas por dron y, en cada uno, de la repetición 1 a la última. En rojo, lo que se sale de ±' + (a.tol * 100).toFixed(0) + ' %.');
       ex.editAsText().setFontSize(9).setBold(false).setForegroundColor(GRIS).setFontFamily('Arial');
       const tT = tablaDoc_(body, ['Fecha', 'Desc.', 'Dron', 'Labor', 'Supervisor', 'B1 L/min', 'B2 L/min', 'Var B1', 'Var B2', 'Var gral.', 'Rango por boquilla', 'Estado'],
         a.todas.map(r => [r.fecha, r.descarga, r.dron, r.labor, r.supervisor, n_(r.b1), n_(r.b2), p_(r.varB1), p_(r.varB2), p_(r.varGeneral), n_(r.min) + ' – ' + n_(r.max), r.ok ? 'OK' : 'FUERA']),
@@ -1233,6 +1198,10 @@ function pdfReporte_(a, u, nombre, g, fotos) {
         row.getCell(11).editAsText().setBold(true).setForegroundColor(r.ok ? VERDE : ROJO);
         if (!r.ok) for (let c = 0; c < 12; c++) row.getCell(c).setBackgroundColor('#fdecea');
       });
+    }
+    if (g.rango) {
+      tituloDoc_(body, 'Verificaciones dentro y fuera de rango por dron');
+      imagenDoc_(body, g.rango);
     }
 
     const rv = a.resumenVuelos;
@@ -1247,35 +1216,13 @@ function pdfReporte_(a, u, nombre, g, fotos) {
       imagenDoc_(body, g.vuelos);
     }
 
-    const conV = a.drones.filter(d => d.vuelos);
-    if (conV.length) {
-      tituloDoc_(body, 'Vuelos del drone en el período');
-      const tV = tablaDoc_(body, ['Dron', 'Vuelos', 'Var. L/ha prom.', '|Var. L/ha| prom.', 'Var. caudal prom.', 'Vuelos fuera de rango'],
-        conV.map(d => [d.dron, String(d.vuelos), p_(d.vueloVar), pa_(d.vueloAbsVar, 2), p_(d.vueloVarQ), String(d.vuelosFuera)]));
-      conV.forEach((d, i) => { const r = tV.getRow(i + 1); r.getCell(0).editAsText().setBold(true); r.getCell(2).editAsText().setBold(true).setForegroundColor(Math.abs(d.vueloVar) > a.tol ? ROJO : VERDE); });
-    }
-
-    if ((a.relacion || []).length) {
-      tituloDoc_(body, 'Relación calibración — vuelo');
-      const ex = body.appendParagraph('Referencia para saber si el dron quedó bien durante el vuelo: compara la calibración de ese día con lo que aplicó en vuelo.');
-      ex.editAsText().setFontSize(9).setBold(false).setForegroundColor(GRIS).setFontFamily('Arial');
-      const tR = tablaDoc_(body, ['Fecha', 'Dron', 'Calibración ref.', 'Var. calibración', 'Var. L/ha vuelo', 'Diagnóstico'],
-        a.relacion.map(r => [r.fecha, r.dron, r.calRef + ' · ' + r.calEstado, p_(r.calVar), p_(r.vueVar), r.diag]), [62, 50, 90, 70, 70, 0]);
-      a.relacion.forEach((r, i) => {
-        const row = tR.getRow(i + 1); row.getCell(1).editAsText().setBold(true);
-        row.getCell(2).editAsText().setForegroundColor(r.calOk ? VERDE : r.calOk === false ? ROJO : GRIS);
-        row.getCell(4).editAsText().setBold(true).setForegroundColor(r.vueOk ? VERDE : r.vueOk === false ? ROJO : GRIS);
-        row.getCell(5).editAsText().setBold(true).setForegroundColor(r.color);
-      });
-    }
-
     if ((a.observaciones || []).length) {
       tituloDoc_(body, 'Observaciones de campo');
       tablaDoc_(body, ['Fecha', 'Dron', 'Registro', 'Observación'], a.observaciones.map(o => [o.fecha, o.dron, o.tipo + ' ' + o.ref, o.texto]), [62, 56, 86, 0]);
     }
 
     if (fotos.length) {
-      tituloDoc_(body, 'Fotos de calibración (' + fotos.length + (a.fotosRecortadas ? ', las más recientes' : '') + ')');
+      tituloDoc_(body, 'Fotos de verificación (' + fotos.length + (a.fotosRecortadas ? ', las más recientes' : '') + ')');
       const filasF = [];
       for (let i = 0; i < fotos.length; i += 3) filasF.push(['', '', '']);
       const tF = body.appendTable(filasF);
@@ -1353,7 +1300,7 @@ function otrosFoto_(f) {
 
 function imagenesCorreo_(g, fotos) {
   const im = { logo: logoBlob_() };
-  ['boquillas', 'tiempo', 'lha', 'vuelos'].forEach(k => { if (g[k]) im['g_' + k] = g[k]; });
+  ['boquillas', 'todas', 'rango', 'lha', 'vuelos'].forEach(k => { if (g[k]) im['g_' + k] = g[k]; });
   (fotos || []).forEach((f, i) => { if (f.mini) im['foto_' + i] = f.mini; });
   return im;
 }
@@ -1362,7 +1309,7 @@ function imagenesCorreo_(g, fotos) {
 function graficasDeApp_(gc) {
   const g = {};
   if (!gc) return g;
-  ['boquillas', 'tiempo', 'lha', 'vuelos'].forEach(k => {
+  ['boquillas', 'todas', 'rango', 'lha', 'vuelos'].forEach(k => {
     if (gc[k]) { try { g[k] = Utilities.newBlob(Utilities.base64Decode(gc[k]), 'image/png', 'grafica_' + k + '.png'); } catch (e) {} }
   });
   return g;

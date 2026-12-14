@@ -208,6 +208,7 @@ a{color:var(--accent)}
 .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
 @media (max-width:760px){.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .filters .field{margin:0}
+.fsel{width:100%;margin-top:6px;font-size:13px;padding:8px 10px;border-radius:10px;border:1px solid #d5e5d5;background:#f4f9f4;color:#1b5e20;font-family:inherit}
 
 /* tarjetas por dron */
 .drones{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
@@ -864,8 +865,8 @@ html[data-tema="oscuro"] .net-banner .nb-btn{background:rgba(255,255,255,.1)}
     <div id="v-dash" class="hidden">
       <div class="card">
         <div class="filters">
-          <div class="field"><label for="dDesde">Desde</label><input id="dDesde" type="date"></div>
-          <div class="field"><label for="dHasta">Hasta</label><input id="dHasta" type="date"></div>
+          <div class="field"><label for="dDesde">Desde</label><input id="dDesde" type="date"><select class="fsel" data-para="dDesde" aria-label="Elegir fecha con verificaciones"></select></div>
+          <div class="field"><label for="dHasta">Hasta</label><input id="dHasta" type="date"><select class="fsel" data-para="dHasta" aria-label="Elegir fecha con verificaciones"></select></div>
           <div class="field"><label for="dDron">Dron</label><select id="dDron"><option value="">Todos</option></select></div>
           <div class="field"><button class="btn dark" type="button" id="bRefrescar">Actualizar</button></div>
         </div>
@@ -914,8 +915,8 @@ html[data-tema="oscuro"] .net-banner .nb-btn{background:rgba(255,255,255,.1)}
       <div class="card">
         <h2>Generar reportes <small>análisis de calibración de boquillas por dron</small></h2>
         <div class="filters">
-          <div class="field"><label for="rDesde">Fecha inicial</label><input id="rDesde" type="date"></div>
-          <div class="field"><label for="rHasta">Fecha final</label><input id="rHasta" type="date"></div>
+          <div class="field"><label for="rDesde">Fecha inicial</label><input id="rDesde" type="date"><select class="fsel" data-para="rDesde" aria-label="Elegir fecha con verificaciones"></select></div>
+          <div class="field"><label for="rHasta">Fecha final</label><input id="rHasta" type="date"><select class="fsel" data-para="rHasta" aria-label="Elegir fecha con verificaciones"></select></div>
           <div class="field rep-bts" style="grid-column:span 2"><button class="btn" type="button" id="bVerRep">Ver reporte en pantalla</button><button class="btn ghost" type="button" id="bReporte">Generar y enviar a mi correo</button><button class="btn ghost" type="button" id="bExcel">Descargar Excel (cálculos y repeticiones)</button></div>
         </div>
         <div class="field" style="margin-top:12px"><label>Formato del reporte</label>
@@ -1230,6 +1231,7 @@ function ver(v){
   if(v==='vuelo'){ calcVuelo(); cargarVuelos(); }
   if(v==='flujos') calcFlujos();
   if(v==='dash' && !S.dash.length) cargarDash();
+  if(v==='rep') fechasVerif();
   window.scrollTo({top:0});
 }
 
@@ -1540,9 +1542,9 @@ async function cargarVuelos(){
 /* Dibuja en la app las mismas gráficas del Dashboard y las devuelve como PNG (base64) */
 const fondoBlanco={id:'fondoBlanco',beforeDraw:c=>{const x=c.ctx;x.save();x.globalCompositeOperation='destination-over';x.fillStyle='#ffffff';x.fillRect(0,0,c.width,c.height);x.restore();}};
 function pngGrafica(cfg,titulo,extra){
-  const H=(extra&&extra.alto)||360;
-  const cv=document.createElement('canvas'); cv.width=900; cv.height=H;
-  cv.style.cssText='position:fixed;left:-10000px;top:0;width:900px;height:'+H+'px';
+  const H=(extra&&extra.alto)||360, W=(extra&&extra.ancho)||900;
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  cv.style.cssText='position:fixed;left:-10000px;top:0;width:'+W+'px;height:'+H+'px';
   document.body.appendChild(cv);
   cfg.options=Object.assign({},cfg.options||{},{responsive:false,maintainAspectRatio:false,animation:false,devicePixelRatio:2});
   cfg.options.plugins=Object.assign({},cfg.options.plugins||{},{title:{display:true,text:titulo,align:'start',color:'#2e7d32',font:{size:16,weight:'bold'},padding:{bottom:12}}});
@@ -1623,20 +1625,65 @@ async function graficasReporte(desde,hasta){
   const optPct=()=>conLimites({plugins:{legend:{position:'bottom',labels:{boxWidth:12}}},scales:{y:{ticks:{callback:v=>v+'%'},grid:{color:'#eceee9'}},x:{grid:{display:false}}}},
     limitesPct(tol),{suggestedMin:-(tol+1),suggestedMax:tol+1});
   const pal=['#2e7d32','#1f5f8b','#b7791f','#7a4fa0','#c0392b','#2a9d8f','#5b6470','#d4a017','#8d6e63','#00838f'];
-  // 1) variación por boquilla, última calibración
-  const key=r=>r.iso+'|'+String(r.descarga).replace(/\D/g,'').padStart(4,'0');
-  const ult={}; regs.forEach(r=>{ if(!ult[r.dron]||key(r)>=key(ult[r.dron])) ult[r.dron]=r; });
-  const last=Object.values(ult).sort((a,b)=>orden(a.dron,b.dron));
+  // 1) variación por boquilla: PROMEDIO de todas las verificaciones de cada dron
+  const orden2=(a,b)=>a.localeCompare(b,'es',{numeric:true});
+  const nombresV=[...new Set(regs.map(r=>r.dron))].sort(orden2);
   const imgs=await imgsDrones([...regs.map(r=>r.dron),...vs.map(v=>v.dron)]);
   const pctF=v=>(v>0?'+':'')+v.toFixed(1)+'%', fueraP=v=>Math.abs(v)>tol;
-  if(last.length){
-    const col=last.map(r=>colorDron(r.dron));
-    const ds=(k,a,et)=>({label:et,data:last.map(r=>r[k]==null?null:+(r[k]*100).toFixed(2)),backgroundColor:col.map(c=>a<1?claro(c,a):c),
-      borderColor:last.map(r=>r[k]!=null&&Math.abs(r[k])>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2.5,borderRadius:5,categoryPercentage:.7,barPercentage:.9});
-    const op=margenY(opcEjeDrones(optPct(),78),last.flatMap(r=>[r.varB1,r.varB2]).map(x=>x==null?null:x*100)); op.plugins.legend={display:false};
-    out.boquillas=pngGrafica({type:'bar',data:{labels:last.map(r=>r.dron),datasets:[ds('varB1',1,'Boquilla 1'),ds('varB2',.45,'Boquilla 2')]},options:op},
-      'Variación por boquilla — última calibración (%) · color fuerte = Boquilla 1 · claro = Boquilla 2',
-      {alto:430,plugins:[ejeDrones(last.map((r,i)=>({nombre:r.dron,color:col[i],sub:r.descarga+' · '+String(r.fecha).slice(0,5)})),imgs),valoresBarras(pctF,fueraP,['B1 ','B2 '])]});
+  const numRep=r=>parseInt(String(r.descarga).replace(/\D/g,''),10)||0;
+  if(nombresV.length){
+    const pro=nombresV.map(d=>{ const rs=regs.filter(r=>r.dron===d); return {dron:d,n:rs.length,
+      b1:avg(rs.filter(r=>r.varB1!=null).map(r=>r.varB1)), b2:avg(rs.filter(r=>r.varB2!=null).map(r=>r.varB2))}; });
+    const col=pro.map(r=>colorDron(r.dron));
+    const ds=(k,a,et)=>({label:et,data:pro.map(r=>isNaN(r[k])?null:+(r[k]*100).toFixed(2)),backgroundColor:col.map(c=>a<1?claro(c,a):c),
+      borderColor:pro.map(r=>!isNaN(r[k])&&Math.abs(r[k])>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2.5,borderRadius:5,categoryPercentage:.7,barPercentage:.9});
+    const op=margenY(opcEjeDrones(optPct(),78),pro.flatMap(r=>[r.b1,r.b2]).map(x=>isNaN(x)?null:x*100)); op.plugins.legend={display:false};
+    out.boquillas=pngGrafica({type:'bar',data:{labels:pro.map(r=>r.dron),datasets:[ds('b1',1,'Boquilla 1'),ds('b2',.45,'Boquilla 2')]},options:op},
+      'Variación por boquilla — PROMEDIO de todas las verificaciones (%) · color fuerte = Boquilla 1 · claro = Boquilla 2',
+      {alto:430,plugins:[ejeDrones(pro.map((r,i)=>({nombre:r.dron,color:col[i],sub:r.n+' verif.'})),imgs),valoresBarras(pctF,fueraP,['B1 ','B2 '])]});
+  }
+  // 1b) TODAS las verificaciones, por dron y de la repetición 1 a la última
+  const todasO=regs.slice().sort((a,b)=>orden2(a.dron,b.dron)||a.iso.localeCompare(b.iso)||numRep(a)-numRep(b));
+  if(todasO.length){
+    const col=todasO.map(r=>colorDron(r.dron));
+    const ds=(k,a,et)=>({label:et,data:todasO.map(r=>r[k]==null?null:+(r[k]*100).toFixed(2)),backgroundColor:col.map(c=>a<1?claro(c,a):c),
+      borderColor:todasO.map(r=>r[k]!=null&&Math.abs(r[k])>tolF?'#c0392b':'rgba(0,0,0,0)'),borderWidth:2,borderRadius:3,categoryPercentage:.9,barPercentage:.95});
+    const op=margenY(opcEjeDrones(optPct(),96),todasO.flatMap(r=>[r.varB1,r.varB2]).map(x=>x==null?null:x*100),3); op.plugins.legend={display:false};
+    const ancho=Math.max(900,todasO.length*38+80);
+    const ejeVerif={id:'ejeVerif',afterDraw(c){
+      const x=c.scales.x, ctx=c.ctx, y0=c.chartArea.bottom+6, n=todasO.length, paso=n>1?Math.abs(x.getPixelForValue(1)-x.getPixelForValue(0)):c.chartArea.width;
+      ctx.save(); ctx.textAlign='center'; ctx.textBaseline='top';
+      todasO.forEach((r,i)=>{ const cx=x.getPixelForValue(i);
+        ctx.font='bold 11px Nunito, Arial, sans-serif'; ctx.fillStyle='#18201a'; ctx.fillText(String(r.descarga),cx,y0);
+        ctx.font='9.5px Nunito, Arial, sans-serif'; ctx.fillStyle='#6b766e'; ctx.fillText(String(r.fecha).slice(0,5),cx,y0+14); });
+      let i=0; while(i<n){ let j=i; while(j+1<n&&todasO[j+1].dron===todasO[i].dron) j++;
+        const x1=x.getPixelForValue(i)-paso/2+2, x2=x.getPixelForValue(j)+paso/2-2, cx=(x1+x2)/2, w=x2-x1, py=y0+34;
+        ctx.fillStyle=colorDron(todasO[i].dron); if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(x1,py,w,20,10); ctx.fill(); } else ctx.fillRect(x1,py,w,20);
+        ctx.fillStyle='#fff'; ctx.font='bold 12px Nunito, Arial, sans-serif'; ctx.textBaseline='middle'; ctx.fillText(todasO[i].dron,cx,py+10.5,w-4);
+        const im=imgs[modeloDron(todasO[i].dron)];
+        if(im&&w>60){ const h=26, r2=Math.min((w-6)/im.width,h/im.height); ctx.drawImage(im,cx-im.width*r2/2,py+24,im.width*r2,im.height*r2); }
+        ctx.textBaseline='top'; i=j+1; }
+      ctx.restore(); }};
+    const valFuera={id:'valFuera',afterDatasetsDraw(c){ const ctx=c.ctx; ctx.save(); ctx.textAlign='center'; ctx.font='900 10px Nunito, Arial, sans-serif'; ctx.fillStyle='#c0392b';
+      c.data.datasets.forEach((d,di)=>{ c.getDatasetMeta(di).data.forEach((bar,i)=>{ const v=d.data[i]; if(v==null||Math.abs(v)<=tol) return;
+        ctx.textBaseline=v<0?'top':'bottom'; ctx.save(); ctx.translate(bar.x,v<0?bar.y+3:bar.y-3); ctx.rotate(-Math.PI/2); ctx.textAlign=v<0?'right':'left'; ctx.textBaseline='middle'; ctx.fillText((v>0?'+':'')+v.toFixed(1)+'%',0,0); ctx.restore(); }); }); ctx.restore(); }};
+    out.todas=pngGrafica({type:'bar',data:{labels:todasO.map(r=>r.dron+' '+r.descarga),datasets:[ds('varB1',1,'Boquilla 1'),ds('varB2',.45,'Boquilla 2')]},options:op},
+      'Todas las verificaciones por dron (%) · de la repetición 1 a la última · color fuerte = Boquilla 1 · claro = Boquilla 2',
+      {alto:470,ancho,plugins:[ejeVerif,valFuera]});
+  }
+  // 1c) cuántas verificaciones dentro y fuera de rango, por dron
+  if(nombresV.length){
+    const dentroF=r=>/DENTRO/i.test(r.estado||'');
+    const dd=nombresV.map(d=>regs.filter(r=>r.dron===d&&dentroF(r)).length), ff=nombresV.map(d=>regs.filter(r=>r.dron===d&&!dentroF(r)).length);
+    const op=opcEjeDrones({plugins:{legend:{position:'top',align:'end',labels:{boxWidth:12}}},scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0,stepSize:1},grid:{color:'#eceee9'},title:{display:true,text:'Verificaciones'}}}},78);
+    op.scales.y.suggestedMax=Math.max(...dd.map((x,i)=>x+ff[i]))+1;
+    const etq={id:'etqRango',afterDatasetsDraw(c){ const ctx=c.ctx; ctx.save(); ctx.font='900 13px Nunito, Arial, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle='#fff';
+      c.data.datasets.forEach((d,di)=>c.getDatasetMeta(di).data.forEach((bar,i)=>{ const v=d.data[i]; if(!v) return; ctx.fillText(String(v),bar.x,(bar.y+bar.base)/2); })); ctx.restore(); }};
+    out.rango=pngGrafica({type:'bar',data:{labels:nombresV,datasets:[
+      {label:'Dentro de rango',data:dd,backgroundColor:'#2e7d32',borderRadius:4,categoryPercentage:.7,barPercentage:.9},
+      {label:'Fuera de rango',data:ff,backgroundColor:'#c0392b',borderRadius:4,categoryPercentage:.7,barPercentage:.9}]},options:op},
+      'Verificaciones dentro y fuera de rango por dron (±'+tol.toFixed(0)+'%)',
+      {alto:430,plugins:[ejeDrones(nombresV.map(d=>({nombre:d,color:colorDron(d),sub:(dd[nombresV.indexOf(d)]+ff[nombresV.indexOf(d)])+' verif.'})),imgs),etq]});
   }
   // 2) variación general en el tiempo
   const fechas=[...new Set(regs.map(r=>r.iso))].sort(), dr=[...new Set(regs.map(r=>r.dron))].sort(orden);
@@ -1714,7 +1761,7 @@ async function excelCalibracion(desde,hasta){
     .sort((a,b)=>a.iso.localeCompare(b.iso)||orden(a.dron,b.dron)||nRep(a)-nRep(b));
   const vs=(j.vuelos||[]).map(v=>Object.assign({},v,{iso:toISO(v.fecha)})).filter(v=>v.iso&&enRango(v.iso))
     .sort((a,b)=>a.iso.localeCompare(b.iso)||orden(a.dron,b.dron)||a.fila-b.fila);
-  if(!regs.length&&!vs.length) throw new Error('No hay calibraciones ni vuelos en esas fechas.');
+  if(!regs.length&&!vs.length) throw new Error('No hay verificaciones ni vuelos en esas fechas.');
   const fechaD=i=>new Date(Date.UTC(+i.slice(0,4),+i.slice(5,7)-1,+i.slice(8,10)));
   const VERDE='FF2E7D32', CLARO='FFE8F5E9', ROJO='FFFDE2E1';
   const wb=new ExcelJS.Workbook(); wb.creator='Calibración de boquillas — Malezas y Madurantes'; wb.created=new Date();
@@ -1977,39 +2024,45 @@ function armarReporteCal(desde, hasta, regs, vs, graf, comoLeer){
   const pctOk=regs.length?Math.round(ok/regs.length*100):null;
   let h=`<div class="r-portada">
     <div class="rp-top"><img class="rp-logo" src="logo.png" alt="Ingenio Madre Tierra"><div><small>INGENIO MADRE TIERRA · DEPARTAMENTO DE MALEZAS Y MADURANTES</small></div></div>
-    <h1>Reporte de calibración<br>de boquillas drone</h1>
+    <h1>Reporte de Verificación<br>drones</h1>
     <p class="rp-per">Del <b>${fechaTxt(desde)}</b> al <b>${fechaTxt(hasta)}</b> · meta ±${(tol*100).toFixed(0)} % por boquilla</p>
     <div class="rp-drones">${(modelos.length?modelos:['T50']).map(m=>`<figure><img src="${imgModelo(m)}" alt="" onerror="this.onerror=null;this.src='dron-generico.svg'"><figcaption>${m}</figcaption></figure>`).join('')}</div>
-    <div class="rp-res"><div><b>${regs.length}</b><span>calibraciones</span></div><div><b>${new Set(regs.map(r=>r.dron)).size}</b><span>drones</span></div><div><b>${pctOk==null?'—':pctOk+'%'}</b><span>dentro de rango</span></div><div class="${fuera.length?'mal':''}"><b>${fuera.length}</b><span>fuera de rango</span></div><div><b>${vs.length}</b><span>vuelos</span></div></div>
+    <div class="rp-res"><div><b>${regs.length}</b><span>verificaciones</span></div><div><b>${new Set(regs.map(r=>r.dron)).size}</b><span>drones</span></div><div><b>${pctOk==null?'—':pctOk+'%'}</b><span>dentro de rango</span></div><div class="${fuera.length?'mal':''}"><b>${fuera.length}</b><span>fuera de rango</span></div><div><b>${vs.length}</b><span>vuelos</span></div></div>
     <p class="rp-gen">Generado el ${H.toLocaleDateString('es-GT')} ${H.toLocaleTimeString('es-GT',{hour:'2-digit',minute:'2-digit',hour12:false})} por <b>${esc(S.user.nombre||S.user.usuario||'')}</b></p>
   </div>
-  <div class="r-cab"><img src="logo.png" alt=""><div><h1>Reporte de calibración de boquillas drone</h1><p>Del ${fechaTxt(desde)} al ${fechaTxt(hasta)} · meta ±${(tol*100).toFixed(0)} % por boquilla</p></div>
+  <div class="r-cab"><img src="logo.png" alt=""><div><h1>Reporte de Verificación drones</h1><p>Del ${fechaTxt(desde)} al ${fechaTxt(hasta)} · meta ±${(tol*100).toFixed(0)} % por boquilla</p></div>
     <div class="r-fecha">Generado el ${H.toLocaleDateString('es-GT')}<br>por ${esc(S.user.nombre||S.user.usuario||'')}</div></div>`;
-  if(!regs.length && !vs.length) return h+'<section><p class="r-vacio">No hay calibraciones ni vuelos en esas fechas. Cambia las fechas y vuelve a tocar “Ver reporte en pantalla”.</p></section>';
+  if(!regs.length && !vs.length) return h+'<section><p class="r-vacio">No hay verificaciones ni vuelos en esas fechas. Cambia las fechas y vuelve a tocar “Ver reporte en pantalla”.</p></section>';
   h+=`<section><div class="r-kpis">
-    <div><b>${regs.length}</b><span>Calibraciones · ${new Set(regs.map(r=>r.dron)).size} drones</span></div>
+    <div><b>${regs.length}</b><span>Verificaciones · ${new Set(regs.map(r=>r.dron)).size} drones</span></div>
     <div><b>${regs.length?Math.round(ok/regs.length*100)+'%':'—'}</b><span>Dentro de rango (${ok} de ${regs.length})</span></div>
-    <div class="${fuera.length?'malo':''}"><b class="${fuera.length?'rp':''}">${fuera.length}</b><span>Calibraciones fuera de rango</span></div>
-    <div class="${dronesFuera.length?'malo':''}"><b class="${dronesFuera.length?'rp':''}">${dronesFuera.length}</b><span>Drones fuera (última calibración)</span></div></div>
+    <div class="${fuera.length?'malo':''}"><b class="${fuera.length?'rp':''}">${fuera.length}</b><span>Verificaciones fuera de rango</span></div>
+    <div class="${dronesFuera.length?'malo':''}"><b class="${dronesFuera.length?'rp':''}">${dronesFuera.length}</b><span>Drones fuera (última verificación)</span></div></div>
     ${vgProm!=null?`<p style="margin:8px 0 0;color:#56635a">Variación general promedio: <b style="color:#18201a">${(vgProm*100).toFixed(2)} %</b> (valor absoluto).</p>`:''}</section>`;
   // 1) HALLAZGOS
-  h+=`<section class="r-hall"><h2>Hallazgos principales</h2><ul>${A.hall.map(x=>`<li>${x}</li>`).join('')}</ul></section>`;
   // ESTADO POR DRON
-  if(last.length) h+=`<section><h2>Estado por dron <small style="font-size:13px;color:#56635a">última calibración</small></h2><div class="r-drones">${last.map(r=>{ const o=okR(r), mod=modeloDron(r.dron); return `<div class="r-dr ${o?'':'bad'}">
+  if(last.length) h+=`<section><h2>Estado por dron <small style="font-size:13px;color:#56635a">solo la última verificación de cada dron</small></h2><div class="r-drones">${last.map(r=>{ const o=okR(r), mod=modeloDron(r.dron); return `<div class="r-dr ${o?'':'bad'}">
       <div class="dc-img"><span class="mod-dr">${mod||'Drone'}</span><img src="${imgModelo(mod)}" alt="" onerror="this.onerror=null;this.src='dron-generico.svg'"></div>
       <h3>${esc(r.dron)} <span class="est ${o?'':'bad'}">${o?'OK':'FUERA'}</span></h3>
       <p>${esc(r.fecha)} · ${esc(r.descarga)} · ${esc(r.labor||'')}</p>
       <p>B1 <b>${f(r.b1)}</b> (${pct(r.varB1,1)}) · B2 <b>${f(r.b2)}</b> (${pct(r.varB2,1)})</p><p>Rango ${f(r.min)} – ${f(r.max)} L/min</p></div>`; }).join('')}</div></section>`;
+  // DETALLE POR DRON: promedio de TODAS las verificaciones del período
+  const nomsD=[...new Set(regs.map(r=>r.dron))].sort(orden), avgA=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  if(nomsD.length){
+    const det=nomsD.map(d=>{ const rs=regs.filter(r=>r.dron===d), u=ult[d], dn=rs.filter(okR).length;
+      const v1=rs.map(r=>r.varB1).filter(x=>x!=null), v2=rs.map(r=>r.varB2).filter(x=>x!=null), vgl=rs.map(r=>r.varGeneral).filter(x=>x!=null);
+      const mx=Math.max(0,...rs.flatMap(r=>[r.varB1,r.varB2]).filter(x=>x!=null).map(Math.abs));
+      return `<tr><td><b>${esc(d)}</b></td><td>${rs.length}</td><td>${dn} de ${rs.length} <small>(${Math.round(dn/rs.length*100)}%)</small></td>
+        <td class="${cv(avgA(v1))}">${pct(avgA(v1))}</td><td class="${cv(avgA(v2))}">${pct(avgA(v2))}</td><td>${avgA(vgl.map(Math.abs))==null?'':(avgA(vgl.map(Math.abs))*100).toFixed(2)+' %'}</td><td class="${cv(mx)}">${(mx*100).toFixed(1)} %</td>
+        <td>${u?`${esc(String(u.fecha).slice(0,5))} ${esc(u.descarga)} <span class="est ${okR(u)?'':'bad'}">${okR(u)?'OK':'FUERA'}</span>`:'—'}</td></tr>`; }).join('');
+    h+=`<section class="r-larga"><h2>Detalle por dron — verificaciones</h2><p class="r-nota"><b>Son promedios de todas las verificaciones del período</b> (no solo la última). La última verificación de cada dron se muestra en la última columna.</p>
+      <div class="r-tw"><table><thead><tr><th>Dron</th><th>Verif.</th><th>Dentro de rango</th><th>Var. prom. B1</th><th>Var. prom. B2</th><th>|Var. gral.| prom.</th><th>Var. máx.</th><th>Última verificación</th></tr></thead><tbody>${det}</tbody></table></div></section>`;
+  }
   // GRÁFICAS
   // cada gráfica va sola en su página, con su título (al imprimir / PDF)
   const pagGraf=(k,titulo,nota)=>graf&&graf[k]?`<section class="r-grafpag"><h2>${titulo}</h2>${nota?`<p class="r-nota">${nota}</p>`:''}<div class="r-gf"><img class="r-graf" src="data:image/png;base64,${graf[k]}" alt="${titulo}"></div></section>`:'';
-  h+=pagGraf('boquillas','Gráfica de calibración','Variación de cada boquilla en la última calibración de cada dron. Color fuerte = Boquilla 1 · claro = Boquilla 2.');
-  // 3) ESTABILIDAD POR BOQUILLA
-  if(A.estab.length){
-    const cel=b=>{ const c={Estable:'ok',Vigilar:'aten',Revisar:'mal'}[b.nivel]||'gris'; return `<td><span class="sem ${c}"></span><b>${isNaN(b.cv)?'—':(b.cv*100).toFixed(1)+'%'}</b> <small>${b.nivel}</small></td>`; };
-    h+=`<section><h2>Estabilidad por boquilla</h2><p class="r-nota">Mide qué tan pareja descarga cada boquilla entre calibraciones (coeficiente de variación): <span class="sem ok"></span>≤ 3 % estable · <span class="sem aten"></span>3–5 % vigilar · <span class="sem mal"></span>&gt; 5 % revisar (desgaste, obstrucción o presión irregular). Se necesitan 3 o más calibraciones.</p>
-    <div class="r-tw"><table><thead><tr><th>Dron</th><th>Calib.</th><th>Boquilla 1</th><th>Variación B1 (mín. a máx.)</th><th>Boquilla 2</th><th>Variación B2 (mín. a máx.)</th></tr></thead><tbody>${A.estab.map(e=>`<tr><td><span class="ri-nom chico" style="background:${colorDron(e.dron)}">${esc(e.dron)}</span></td><td>${e.n}</td>${cel(e.b1)}<td>${pct(e.b1.min,1)} a ${pct(e.b1.max,1)}</td>${cel(e.b2)}<td>${pct(e.b2.min,1)} a ${pct(e.b2.max,1)}</td></tr>`).join('')}</tbody></table></div></section>`;
-  }
+  h+=pagGraf('boquillas','Gráfica de verificación — promedio','Promedio de todas las verificaciones del período de cada dron. Color fuerte = Boquilla 1 · claro = Boquilla 2.');
+  h+=pagGraf('todas','Todas las verificaciones por dron','Cada par de barras es una verificación, en orden de la repetición 1 a la última de cada dron. Color fuerte = Boquilla 1 · claro = Boquilla 2.');
   // VUELOS
   if(vs.length){
     const vf=v=>`<tr><td>${esc(v.fecha)}</td><td><b>${esc(v.dron)}</b></td><td>${esc(v.labor)}</td><td>${f(v.areaReal,2)}</td><td>${f(v.aplicados,2)}</td><td>${f(v.lhaTeorico,2)}</td><td>${f(v.lhaReal,2)}</td><td class="${cv(v.variacion)}">${pct(v.variacion)}</td><td class="${cv(v.varCaudal)}">${pct(v.varCaudal)}</td><td class="obs">${esc(v.observaciones)}</td></tr>`;
@@ -2019,37 +2072,31 @@ function armarReporteCal(desde, hasta, regs, vs, graf, comoLeer){
     h+=pagGraf('lha','L/ha real vs teórico por dron','Promedio de L/ha aplicados por cada dron comparado con lo teórico de la labor.');
     h+=pagGraf('vuelos','Variación L/ha por vuelo','Cada barra es un vuelo; las líneas rojas marcan el rango permitido.');
   }
-  // 4) RELACIÓN CALIBRACIÓN — VUELO
-  if(A.relacion.length){
-    const n=k=>A.relacion.filter(r=>r.niv===k).length;
-    h+=`<section class="r-larga"><h2>Relación calibración — vuelo</h2><p class="r-nota">Compara la calibración de ese día con lo que el drone aplicó en vuelo, para saber si un problema viene de las boquillas o de la operación.</p>
-    <div class="r-rel-res"><div class="ok"><b>${n('ok')}</b><span>Correctos</span></div><div class="aten"><b>${n('aten')}</b><span>Revisar operación o calibración</span></div><div class="mal"><b>${n('mal')}</b><span>Recalibrar boquillas</span></div>${n('gris')?`<div class="gris"><b>${n('gris')}</b><span>Sin referencia</span></div>`:''}</div>
-    <div class="r-tw"><table><thead><tr><th>Fecha</th><th>Dron</th><th>Calibración de referencia</th><th>Var. calibración</th><th>Var. L/ha vuelo</th><th>Diagnóstico</th></tr></thead><tbody>${A.relacion.map(r=>`<tr><td>${esc(String(r.fecha).slice(0,5))}</td><td><span class="ri-nom chico" style="background:${colorDron(r.dron)}">${esc(r.dron)}</span></td>
-      <td>${r.ref?`${esc(r.ref.descarga)}${r.ref.iso!==toISO(r.fecha)?` <small>(${esc(r.ref.fecha.slice(0,5))})</small>`:''} <span class="est ${r.calOk?'':'bad'}">${r.calOk?'OK':'FUERA'}</span>`:'—'}</td>
-      <td class="${cv(r.calVar)}">${pct(r.calVar)}</td><td class="${cv(r.vueVar)}">${pct(r.vueVar)}</td><td class="diag ${r.niv}">${esc(r.diag)}</td></tr>`).join('')}</tbody></table></div></section>`;
-  }
   // FUERA DE RANGO
-  h+=`<section class="r-larga"><h2 class="${fuera.length?'malo':''}">Salieron del rango en la calibración (${fuera.length})</h2>`;
+  h+=`<section class="r-larga"><h2 class="${fuera.length?'malo':''}">Salieron del rango en la verificación (${fuera.length})</h2>`;
   if(fuera.length){
-    h+=`<div class="r-alerta"><b>${fuera.length} ${fuera.length>1?'calibraciones':'calibración'} fuera de ±${(tol*100).toFixed(0)} %.</b> ${dronesFuera.length?`Siguen fuera en su última calibración: <b>${dronesFuera.map(r=>esc(r.dron)).join(', ')}</b> — recalibrar antes de volar.`:'Todos los drones quedaron dentro de rango en su última calibración.'}</div>
+    h+=`<div class="r-alerta"><b>${fuera.length} ${fuera.length>1?'verificaciones':'verificación'} fuera de ±${(tol*100).toFixed(0)} %.</b> ${dronesFuera.length?`Siguen fuera en su última verificación: <b>${dronesFuera.map(r=>esc(r.dron)).join(', ')}</b> — recalibrar antes de volar.`:'Todos los drones quedaron dentro de rango en su última calibración.'}</div>
       <table class="t-mal t-ajus"><colgroup><col style="width:11%"><col style="width:9%"><col style="width:6%"><col style="width:19%"><col style="width:12%"><col style="width:7%"><col style="width:7%"><col style="width:10%"><col></colgroup><thead><tr><th>Dron</th><th>Labor</th><th>Desc.</th><th>Qué salió</th><th>Rango por boquilla</th><th>B1</th><th>B2</th><th>Supervisor</th><th>Observaciones</th></tr></thead><tbody>${
       fuera.map(r=>`<tr><td class="c-dr"><b>${esc(r.dron)}</b><small class="r-fch">${esc(String(r.fecha).slice(0,5))}</small></td><td data-l="Labor">${esc(r.labor)}</td><td data-l="Desc.">${esc(r.descarga)}</td><td class="rp c-que" data-l="Qué salió">${motivo(r)}</td><td data-l="Rango">${f(r.min)} – ${f(r.max)}</td><td data-l="B1">${f(r.b1)}</td><td data-l="B2">${f(r.b2)}</td><td data-l="Supervisor">${esc(r.supervisor)}</td><td class="c-obs" data-l="Observaciones">${esc(r.observaciones)||'—'}</td></tr>`).join('')}</tbody></table>`;
-  } else h+=`<div class="r-bien"><b>Ninguna calibración salió del rango</b> en estas fechas. Todas las boquillas quedaron dentro de ±${(tol*100).toFixed(0)} %.</div>`;
+  } else h+=`<div class="r-bien"><b>Ninguna verificación salió del rango</b> en estas fechas. Todas las boquillas quedaron dentro de ±${(tol*100).toFixed(0)} %.</div>`;
   h+='</section>';
-  // TODAS LAS CALIBRACIONES
-  h+=`<section class="r-larga"><h2>Todas las calibraciones (${regs.length})</h2>${regs.length?`<div class="r-tw"><table>${cabT}<tbody>${regs.slice().sort((a,b)=>key(a).localeCompare(key(b))).map(fila).join('')}</tbody></table></div>`:'<p class="r-vacio">Sin calibraciones en el período.</p>'}</section>`;
-  // FOTOS DE CALIBRACIÓN (las mismas que guarda cada registro)
+  // TODAS LAS VERIFICACIONES: por tipo de drone y de la repetición 1 a la última
+  const nRep=r=>parseInt(String(r.descarga).replace(/\D/g,''),10)||0;
+  const ordTodas=regs.slice().sort((a,b)=>orden(a.dron,b.dron)||a.iso.localeCompare(b.iso)||nRep(a)-nRep(b));
+  h+=`<section class="r-larga"><h2>Todas las verificaciones (${regs.length})</h2><p class="r-nota">Ordenadas por dron y, en cada uno, de la repetición 1 a la última que se hizo.</p>${regs.length?`<div class="r-tw"><table>${cabT}<tbody>${ordTodas.map(fila).join('')}</tbody></table></div>`:'<p class="r-vacio">Sin verificaciones en el período.</p>'}</section>`;
+  h+=pagGraf('rango','Verificaciones dentro y fuera de rango por dron','Cuántas veces se verificaron las boquillas de cada dron y cuántas quedaron dentro o fuera del rango.');
+  // FOTOS DE VERIFICACIÓN (las mismas que guarda cada registro)
   const fid=u=>{ const m=String(u||'').match(/\/d\/([\w-]{20,})|[?&]id=([\w-]{20,})/); return m?(m[1]||m[2]):''; };
   const gruposF={}; regs.slice().sort((a,b)=>key(a).localeCompare(key(b))).forEach(r=>{ const id=fid(r.foto); if(!id) return; (gruposF[id]=gruposF[id]||[]).push(r); });
   const fotos=Object.entries(gruposF);
-  h+=`<section class="r-larga"><h2>Fotos de calibración (${fotos.length})</h2>${fotos.length?`<div class="r-fotos">${fotos.map(([id,rs])=>{ const r=rs[0], o=rs.every(okR);
+  h+=`<section class="r-larga"><h2>Fotos de verificación (${fotos.length})</h2>${fotos.length?`<div class="r-fotos">${fotos.map(([id,rs])=>{ const r=rs[0], o=rs.every(okR);
       return `<a class="r-foto" href="https://drive.google.com/file/d/${id}/view" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${id}&sz=w800" alt="Foto ${esc(r.dron)}" loading="eager" onerror="this.closest('.r-foto').classList.add('sin')"><span class="rf-sin">Foto no disponible sin internet</span>
-        <b>${esc(rs.map(x=>x.dron).filter((v,i,a)=>a.indexOf(v)===i).join(', '))} <span class="est ${o?'':'bad'}">${o?'OK':'FUERA'}</span></b><small>${esc(r.fecha)} · ${esc(rs.map(x=>x.descarga).join(', '))} · ${esc(r.labor||'')}</small>${r.observaciones?`<small class="rf-obs">${esc(r.observaciones)}</small>`:''}</a>`; }).join('')}</div>`:'<p class="r-vacio">Ninguna calibración de estas fechas tiene foto.</p>'}</section>`;
+        <b>${esc(rs.map(x=>x.dron).filter((v,i,a)=>a.indexOf(v)===i).join(', '))} <span class="est ${o?'':'bad'}">${o?'OK':'FUERA'}</span></b><small>${esc(r.fecha)} · ${esc(rs.map(x=>x.descarga).join(', '))} · ${esc(r.labor||'')}</small>${r.observaciones?`<small class="rf-obs">${esc(r.observaciones)}</small>`:''}</a>`; }).join('')}</div>`:'<p class="r-vacio">Ninguna verificación de estas fechas tiene foto.</p>'}</section>`;
   if(comoLeer) h+=`<section><h2>Cómo leerlo</h2><p style="margin:0;color:#2f3b33">Cada boquilla debe entregar la mitad del caudal teórico (L/ha × velocidad × ancho de faja × 60 ÷ 10 000) con una tolerancia de ±${(tol*100).toFixed(0)} %. Si una boquilla queda por arriba, aplica de más; si queda por abajo, aplica de menos. La sección roja lista las calibraciones que salieron del rango y qué boquilla falló; “Estado por dron” muestra cómo quedó cada drone en su última calibración.</p></section>`;
-  h+=`<div class="r-pie">Ingenio Madre Tierra · Departamento de Malezas y Madurantes · Calibración de boquillas drone</div>`;
+  h+=`<div class="r-pie">Ingenio Madre Tierra · Departamento de Malezas y Madurantes · Verificación descargas drone</div>`;
   return h;
 }
-let rvTitulo='Reporte calibración';
+let rvTitulo='Reporte Verificación drones';
 $('bVerRep').onclick=async()=>{
   const d=$('rDesde').value, h=$('rHasta').value;
   if(!d||!h) return toast('Seleccione fecha inicial y final',1);
@@ -2066,7 +2113,7 @@ $('bVerRep').onclick=async()=>{
     // la tabla envoltorio deja un margen arriba y abajo en cada hoja impresa (la página va sin margen para que el navegador no ponga la dirección web)
     $('rvHoja').innerHTML='<table class="rv-pag"><thead><tr><td><div class="rv-esp"></div></td></tr></thead><tfoot><tr><td><div class="rv-esp"></div></td></tr></tfoot><tbody><tr><td>'+armarReporteCal(d,h,regs,vs,graf,comoLeer)+'</td></tr></tbody></table>';
     $('rvRango').textContent=`Del ${fechaTxt(d)} al ${fechaTxt(h)}`;
-    rvTitulo='Reporte calibración '+fechaTxt(d).replace(/\//g,'-')+' al '+fechaTxt(h).replace(/\//g,'-')+' - Creado por Cobo Cubur';
+    rvTitulo='Reporte Verificación drones '+fechaTxt(d).replace(/\//g,'-')+' al '+fechaTxt(h).replace(/\//g,'-')+' - Creado por Cobo Cubur';
     $('repVista').classList.remove('hidden'); document.body.classList.add('con-rv'); $('repVista').scrollTop=0;
   }catch(e){ toast(e.message,1) }
   b.disabled=false; b.textContent='Ver reporte en pantalla';
@@ -2091,6 +2138,24 @@ $('mInstalar').addEventListener('click',e=>{ if(e.target.id==='mInstalar') $('mI
 
 /* ================= dashboard ================= */
 function toISO(dmy){ const m=String(dmy).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m?`${m[3]}-${m[2]}-${m[1]}`:''; }
+/* ---- fechas con verificaciones: para elegir sin buscar en el calendario ---- */
+async function fechasVerif(){
+  let regs=S.dash&&S.dash.length?S.dash:null;
+  if(!regs){
+    try{ const j=await api('dashboard',{}, {timeout:60000}); guardarCache('dash',{registros:j.registros,vuelos:j.vuelos}); regs=j.registros.map(r=>Object.assign(r,{iso:toISO(r.fecha)})); }
+    catch(e){ const c=leerCache('dash'); if(c) regs=c.registros.map(r=>Object.assign(r,{iso:toISO(r.fecha)})); }
+  }
+  llenarFechasVerif(regs||[]);
+}
+function llenarFechasVerif(regs){
+  const por={}; regs.forEach(r=>{ if(r.iso) por[r.iso]=(por[r.iso]||0)+1; });
+  const fs=Object.keys(por).sort().reverse();
+  document.querySelectorAll('select.fsel').forEach(sel=>{
+    sel.innerHTML='<option value="">'+(fs.length?'Elegir una fecha con verificaciones…':'Sin verificaciones')+'</option>'+
+      fs.map(i=>`<option value="${i}">${fechaTxt(i)} · ${por[i]} verificación${por[i]===1?'':'es'}</option>`).join('');
+    sel.onchange=()=>{ if(!sel.value) return; const inp=$(sel.dataset.para); inp.value=sel.value; inp.dispatchEvent(new Event('change',{bubbles:true})); sel.value=''; };
+  });
+}
 async function cargarDash(){
   const b=$('bRefrescar'); b.disabled=true; b.innerHTML='<span class="spin"></span>';
   try{
@@ -2099,6 +2164,7 @@ async function cargarDash(){
     catch(e){ const c=leerCache('dash'); if(!c) throw e; j=c; toast('Sin conexión: se muestran los últimos datos descargados',1); }
     S.dash=j.registros.map(r=>Object.assign(r,{iso:toISO(r.fecha)}));
     S.dashV=(j.vuelos||[]).map(v=>Object.assign(v,{iso:toISO(v.fecha)}));
+    llenarFechasVerif(S.dash);
     if(!$('dDesde').value && S.dash.length){
       const d=new Date(hoyISO()+'T12:00'); d.setDate(d.getDate()-30); $('dDesde').value=d.toISOString().slice(0,10);
     }
